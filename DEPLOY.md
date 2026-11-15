@@ -1,0 +1,258 @@
+# Fall-JEPA 云端上云执行清单
+
+> 适用：单台 Linux 云服务器（推荐 Ubuntu 22.04/24.04）+ Docker Compose。
+> 目标：完成域名/证书、部署、建号、验收与基本运维配置。
+> 本文命令默认项目目录为 `/opt/falljepa`，按实际路径替换。
+
+---
+
+## 0. 前置条件（缺一不可）
+
+| 项 | 要求 |
+|---|---|
+| 服务器 | 2C4G 起步，磁盘按录像量规划；开放 22/80/443 |
+| 域名 | 已完成实名；A 记录指向服务器公网 IP |
+| 备案 | 服务器在中国大陆时，80/443 对外服务必须先完成 ICP 备案 |
+| Edge | 能从公网访问（`EDGE_UPSTREAM` 指向它），且 `LIVE_SECRET` 与云端一致 |
+| 邮箱 | 用于 Let's Encrypt 到期通知 |
+| 代码 | 本仓库（含 `Dockerfile`、`docker-compose*.yml`、`deploy/`） |
+
+---
+
+## 1. 服务器初始化
+
+```bash
+# 1) 安装 Docker 与 Compose 插件（Ubuntu）
+sudo apt update
+sudo apt install -y docker.io docker-compose-v2
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
+newgrp docker
+
+# 2) 验证
+docker version
+docker compose version
+
+# 3) 放置代码
+sudo mkdir -p /opt/falljepa && sudo chown "$USER":"$USER" /opt/falljepa
+# 方式 A：git clone（若已有远端仓库）
+# 方式 B：本地打包上传，排除运行时数据
+#   rsync -av --exclude backend/falljepa.db* --exclude backend/storage \
+#     --exclude simulator/live_recordings --exclude .git ./ user@server:/opt/falljepa/
+cd /opt/falljepa
+```
+
+> 服务器无法直连 Docker Hub 时，先配置 `/etc/docker/daemon.json` 的 `registry-mirrors`，再 `sudo systemctl restart docker`。
+
+---
+
+## 2. 生成配置（密钥不落仓库）
+
+```bash
+cd /opt/falljepa
+
+# 2.1 compose 变量
+cp .env.production.example .env
+# 编辑 .env：
+#   DOMAIN=你的域名
+#   LETSENCRYPT_EMAIL=运维邮箱
+#   EDGE_UPSTREAM=Edge 公网IP:9100
+
+# 2.2 后端业务配置（随机密钥）
+python3 deploy/gen-secrets.py
+# 生成 backend/.env.docker，内含随机 JWT/INGEST/STORAGE/LIVE/PUSH 密钥与 admin 口令
+
+# 2.3 必改项
+#   LIVE_STREAM_BASE_URL=https://你的域名/edge
+#   BOOTSTRAP_DEMO_USERS=true        # 首次启动建号用，收尾后改 false
+#   DEBUG=false
+#   PUSH_PROVIDER=huawei             # 真实推送：再填 HUAWEI_PUSH_APP_ID / HUAWEI_PUSH_APP_SECRET
+#   检查 INGEST_AUTH_TOKEN 非空（公网必须鉴权）
+```
+
+关键提醒：
+
+- `LIVE_SECRET` 必须同步到 Edge，否则实时预览返回 403。
+- `backend/.env.docker` 含真实密钥，权限设为 `chmod 600`，不要提交、不要走明文聊天工具传输。
+- 记录 `BOOTSTRAP_ADMIN_PASSWORD`，首次登录后立即更换。
+
+```bash
+chmod 600 backend/.env.docker
+```
+
+---
+
+## 3. 首次签发证书
+
+```bash
+cd /opt/falljepa
+
+# 先用 Let's Encrypt staging 验证链路（不会消耗正式配额）
+STAGING=1 bash deploy/init-letsencrypt.sh
+
+# 浏览器/curl 验证证书生效（staging 证书会告警，能握手即可）
+curl -kI https://$DOMAIN/
+
+# 删除 staging 证书后正式签发
+docker compose run --rm --entrypoint certbot certbot delete --cert-name "$DOMAIN" --non-interactive
+bash deploy/init-letsencrypt.sh
+```
+
+验收：
+
+```bash
+docker compose ps                      # nginx / falljepa / certbot 均 Up
+docker compose exec nginx nginx -t     # 语法通过
+docker compose exec certbot certbot certificates
+curl -fsS https://$DOMAIN/health
+```
+
+常见失败：
+
+- nginx 起不来：证书文件不存在，先跑初始化脚本。
+- 80/443 不通：安全组未放行，或 80 被其他服务占用。
+- `init-letsencrypt.sh` 报 403：DNS 未解析到本机，或备案未生效。
+
+---
+
+## 4. 首次建号与安全收尾
+
+1. 用 `backend/.env.docker` 里的 `BOOTSTRAP_ADMIN_PASSWORD` 登录 `https://$DOMAIN/`，账号 `admin`。
+2. 在「用户管理」创建真实账号（系统管理员 / 机构管理员 / 护理人员 / 观察者）。
+3. 在「组织与房间」创建真实机构、房间、住户；建立家属照护关系。
+4. 禁用演示账号（`orgadmin` / `staff` / `viewer` / `family`），或至少改掉 `Demo@12345`。
+5. 修改 `backend/.env.docker`：`BOOTSTRAP_DEMO_USERS=false`，然后重建后端：
+
+```bash
+docker compose up -d --force-recreate falljepa
+```
+
+> seed 只在用户表为空时执行；改成 `false` 不会删除已有账号，演示账号必须手动禁用。
+
+---
+
+## 5. 验收清单
+
+### 5.1 基础
+
+- [ ] `GET /health`、`GET /ready` 返回成功
+- [ ] `http://域名` 301 到 `https://域名`
+- [ ] 控制台页面 200，静态资源无 404
+- [ ] 真实账号按角色登录成功；越权接口返回 403 / 跨组织 404
+
+### 5.2 设备与告警
+
+- [ ] Edge（或模拟器指向服务器）心跳上线，设备列表可见
+- [ ] 提交 `EVENT_CREATED` 后事件落库，CRITICAL 事件生成告警
+- [ ] 告警处置链：assign → acknowledge → in_progress → resolve
+- [ ] 超时未确认触发升级（机构管理员收到升级通知）
+
+### 5.3 通知与推送
+
+- [ ] 移动端注册 Token 后，告警通知状态 `PENDING → ACCEPTED → DELIVERED`
+- [ ] 回执重复上报幂等，状态不倒退
+- [ ] 免打扰/静音命中时降级为站内通知（`SKIPPED`）
+- [ ] `GET /push/stats` 管理员可用、护理人员 403
+
+### 5.4 实时视频
+
+- [ ] 申请预览后拿到 `https://域名/edge/live.mjpg?...`
+- [ ] 控制台能播放 MJPEG（同域无混合内容告警）
+- [ ] `LIVE_SECRET` 不一致时返回 403（用于确认配置已生效）
+- [ ] 多人观看复用同一路流，最后一人离开后录像回传
+
+### 5.5 OTA 与 App
+
+- [ ] 登记模型 → 发布 → Edge 轮询 → `UPDATE_RESULT` → 部署状态聚合
+- [ ] 超时未回执的部署懒结算为 `TIMEOUT`
+- [ ] App 版本登记/发布 → `/app-updates/check` 返回 `NEW_VERSION` / `FORCE_UPDATE`
+- [ ] 灰度分桶对同一 `install_key` 结果稳定
+
+### 5.6 契约与回归
+
+```bash
+# 在服务器上（需 Python 3）或本地执行
+bash scripts/ci.sh
+```
+
+- [ ] `compileall` 通过
+- [ ] `generate.py` 后无产物差异
+- [ ] pytest 全绿
+- [ ] `alembic upgrade head` 通过
+
+---
+
+## 6. 日常运维
+
+### 6.1 备份
+
+SQLite 数据库（命名卷 `falljepa-data`）：
+
+```bash
+mkdir -p /opt/falljepa/backups
+docker run --rm \
+  -v falljepa-data:/data:ro \
+  -v /opt/falljepa/backups:/backup \
+  falljepa-cloud:1.0.0 \
+  python -c "import sqlite3,datetime; s=sqlite3.connect('/data/falljepa.db'); d=sqlite3.connect('/backup/falljepa-'+datetime.date.today().isoformat()+'.db'); s.backup(d); d.close(); s.close()"
+```
+
+- 录像在 `/data/storage`，需单独备份；当前**没有自动清理**，要配 cron 或磁盘配额。
+- 切换 PostgreSQL 后改用 `pg_dump`。
+
+### 6.2 证书续期
+
+- certbot 容器每 12h 自动 `renew`，nginx 每 6h reload。
+- 每月检查：`docker compose exec certbot certbot certificates`。
+- 手动续期：`docker compose run --rm --entrypoint certbot certbot renew`。
+
+### 6.3 日志与健康
+
+- `docker compose logs -f falljepa nginx`
+- 日志为 json-file，单文件 10MB × 3（compose 已配置）
+- 外部监控探测 `GET /health`；关键错误关注 `AUTH_*`、`ALARM_*`、`PUSH_*`
+
+### 6.4 数据迁移
+
+```bash
+# 新库/升级
+docker compose run --rm falljepa alembic upgrade head
+# 已有数据的旧库首次接入迁移
+docker compose run --rm falljepa alembic stamp head
+```
+
+---
+
+## 7. 回滚与排障
+
+| 现象 | 排查 |
+|---|---|
+| 启动即退出 | `docker compose logs falljepa`；确认 `backend/.env.docker` 无 CRLF、无缺失 |
+| 502 | 后端未起来或 `falljepa` 服务名解析失败；`docker compose ps` |
+| `/edge/` 502 | `EDGE_UPSTREAM` 不可达，或 Edge 未启动 |
+| 预览 403 | `LIVE_SECRET` 与 Edge 不一致 |
+| 通知一直 PENDING | 无 Token、被静音、或 `PUSH_MOCK_URL` 指向错误 |
+| 证书未生效 | `certbot certificates` + `nginx -t` + 强制 reload |
+| 数据“消失” | 检查是否误删卷；SQLite 备份需用 `.backup`，不能只拷主文件 |
+
+回滚版本：
+
+```bash
+# 保留数据卷的回滚
+docker compose down
+git checkout <上一版本>
+docker compose up -d --build
+```
+
+---
+
+## 8. 安全收尾（上线前逐项确认）
+
+- [ ] `DEBUG=false`
+- [ ] `JWT_SECRET` / `STORAGE_SECRET` / `LIVE_SECRET` / `PUSH_SECRET` / `INGEST_AUTH_TOKEN` 均为随机值
+- [ ] `BOOTSTRAP_ADMIN_PASSWORD` 已更换，演示账号已禁用
+- [ ] 8000 端口未对外暴露（compose 用 `expose`，公网只走 nginx）
+- [ ] 防火墙/安全组仅放行 22/80/443
+- [ ] `/api/v1/mock-push/` 公网被 nginx 拒绝（配置已内置）
+- [ ] 数据库与备份目录权限最小化
+- [ ] `.env`、`backend/.env.docker` 权限 600，且不在 Git 仓库中

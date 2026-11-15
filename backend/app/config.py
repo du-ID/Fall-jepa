@@ -71,6 +71,16 @@ class Settings(BaseSettings):
     # Windows 未安装 tzdata 时 ZoneInfo 不可用，退回固定偏移（中国无夏令时）
     push_utc_offset_hours: int = 8
 
+    # --- 华为 Push Kit（PUSH_PROVIDER=huawei 时启用） ---
+    # 凭据来自华为 AppGallery Connect；留空则启动时不会尝试真实推送
+    huawei_push_app_id: str | None = None
+    huawei_push_app_secret: str | None = None
+    huawei_push_auth_url: str = "https://oauth-login.cloud.huawei.com/oauth2/v3/token"
+    huawei_push_api_base: str = "https://push-api.cloud.huawei.com"
+    huawei_push_timeout_seconds: float = 5.0
+    # 设备 Token 失效码，逗号分隔；命中后上层会标记 Token 为 INVALID
+    huawei_push_invalid_codes: str = "80300001,80300007,80300008"
+
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
