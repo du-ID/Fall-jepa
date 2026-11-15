@@ -7,6 +7,7 @@
 """
 from datetime import datetime, timezone
 from typing import Literal
+import json
 import uuid
 
 from fastapi import APIRouter, Depends, Header, Query, Request
@@ -377,6 +378,69 @@ def push_receipt(
         raise AppError(404, "PUSH_MESSAGE_NOT_FOUND", "未找到对应的通知消息")
     db.commit()
     return ok(notification_dict(item))
+
+
+class HuaweiReceiptStatus(BaseModel):
+    """华为回执单条状态；extra=allow 兼容华为后续新增字段。"""
+
+    model_config = ConfigDict(extra="allow")
+    status: int
+    msgId: str | None = None
+    data: str | None = None
+
+
+class HuaweiReceiptRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    statuses: list[HuaweiReceiptStatus] = Field(default_factory=list)
+
+
+def _huawei_receipt_status(status: int) -> tuple[str, str | None]:
+    """华为 status=0 表示成功送达，其余按失败处理。"""
+    if status == 0:
+        return "DELIVERED", None
+    return "FAILED", f"华为回执状态 {status}"
+
+
+@router.post("/push/huawei/receipts")
+def huawei_push_receipt(
+    payload: HuaweiReceiptRequest,
+    token: str | None = Query(default=None),
+    x_push_secret: str | None = Header(default=None, alias="X-Push-Secret"),
+    db: Session = Depends(get_db),
+):
+    """华为 Push Kit 送达回执。
+
+    AGC 回调无法附加自定义 Header，因此支持 URL 上的 token 或 X-Push-Secret；
+    msgId 与发送时 requestId 不一定一致，优先用 data 中回传的 notification_id 关联。
+    """
+    provided = x_push_secret or token
+    if provided != settings.push_secret:
+        raise AppError(403, PUSH_FAILURE, "推送服务密钥不匹配")
+
+    updated = 0
+    for item in payload.statuses:
+        status, error = _huawei_receipt_status(item.status)
+        notification_id = None
+        if item.data:
+            try:
+                parsed = json.loads(item.data)
+            except (TypeError, ValueError):
+                parsed = None
+            if isinstance(parsed, dict):
+                notification_id = parsed.get("notification_id")
+
+        result = None
+        if notification_id:
+            result = notification_service.apply_receipt_by_notification(
+                db, str(notification_id), status, error
+            )
+        elif item.msgId:
+            result = notification_service.apply_receipt(db, item.msgId, status, error)
+        if result is not None:
+            updated += 1
+
+    db.commit()
+    return ok({"updated": updated})
 
 
 @router.get("/push/stats")

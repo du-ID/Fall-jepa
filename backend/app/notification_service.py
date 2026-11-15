@@ -528,23 +528,13 @@ def _dispatch_once_locked(limit: int = 20) -> int:
     return sent
 
 
-def apply_receipt(
+def _apply_delivery_receipt(
     db: Session,
-    provider_message_id: str,
+    delivery: models.NotificationDelivery,
     status: str,
     error: str | None = None,
 ) -> models.Notification | None:
-    """服务商回执：定位投递行并推进状态，再聚合到通知。
-
-    回执可能重复或乱序，只允许状态前进；FAILED 回执视为终态，不再自动重试。
-    """
-    delivery = (
-        db.query(models.NotificationDelivery)
-        .filter(models.NotificationDelivery.provider_message_id == provider_message_id)
-        .first()
-    )
-    if delivery is None:
-        return None
+    """推进单条投递状态并聚合到通知；重复/乱序回执只允许状态前进。"""
     now = _now()
     if status == "DELIVERED":
         if delivery.status in ("ACCEPTED", "SENT"):
@@ -560,6 +550,45 @@ def apply_receipt(
     if item is not None:
         refresh_notification_status(db, item, now)
     return item
+
+
+def apply_receipt(
+    db: Session,
+    provider_message_id: str,
+    status: str,
+    error: str | None = None,
+) -> models.Notification | None:
+    """服务商回执：按 provider_message_id 定位投递行并推进状态。"""
+    delivery = (
+        db.query(models.NotificationDelivery)
+        .filter(models.NotificationDelivery.provider_message_id == provider_message_id)
+        .first()
+    )
+    if delivery is None:
+        return None
+    return _apply_delivery_receipt(db, delivery, status, error)
+
+
+def apply_receipt_by_notification(
+    db: Session,
+    notification_id: str,
+    status: str,
+    error: str | None = None,
+) -> models.Notification | None:
+    """按通知 ID 定位最新投递行。
+
+    华为回执不保证 msgId 与发送时返回的 requestId 一致，但会原样回传 data，
+    因此用 data 中的 notification_id 匹配更可靠。
+    """
+    delivery = (
+        db.query(models.NotificationDelivery)
+        .filter(models.NotificationDelivery.notification_id == notification_id)
+        .order_by(models.NotificationDelivery.created_at.desc())
+        .first()
+    )
+    if delivery is None:
+        return None
+    return _apply_delivery_receipt(db, delivery, status, error)
 
 
 def mark_clicked(db: Session, notification: models.Notification) -> None:

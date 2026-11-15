@@ -151,6 +151,8 @@ docker compose up -d --force-recreate falljepa
 ### 5.3 通知与推送
 
 - [ ] 移动端注册 Token 后，告警通知状态 `PENDING → ACCEPTED → DELIVERED`
+- [ ] 华为 AGC 已配置送达回执地址：`https://域名/api/v1/push/huawei/receipts?token=<PUSH_SECRET>`
+- [ ] 华为回执 `status=0` 后通知变为 `DELIVERED`；重复或失败回执幂等、不倒退
 - [ ] 回执重复上报幂等，状态不倒退
 - [ ] 免打扰/静音命中时降级为站内通知（`SKIPPED`）
 - [ ] `GET /push/stats` 管理员可用、护理人员 403
