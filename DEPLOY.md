@@ -300,3 +300,14 @@ docker compose ps
 - [ ] 播放返回预签名 GET URL；删除走 `delete_object`
 - [ ] 本地模式（`STORAGE_BACKEND=local`）保持原有签名 URL 行为；S3 模式下本地上传 / 播放端点返回 404
 - [ ] 验证：申请上传 URL → PUT 对象 → complete 回调成功 → 申请播放 URL 可下载
+---
+
+## 12. 监控与保留期
+
+- [ ] 设置 `METRICS_TOKEN`；`curl -H "X-Metrics-Token: <token>" https://域名/metrics` 返回文本指标
+- [ ] 指标包含 devices_online / devices_total、alarms_open / alarms_total、events_total、notifications_pending / failed
+- [ ] 未配置 `METRICS_TOKEN` 时 `/metrics` 返回 404，避免公网匿名抓取
+- [ ] `RECORDING_RETENTION_DAYS`（默认 30）：过期录像对象删除并把记录标记 `DELETED`，对象删除失败会保留状态下轮重试
+- [ ] `APP_INSTALL_RETENTION_DAYS`（默认 365）：清理按天安装聚合，避免明细无限增长
+- [ ] 清理任务随 `history_cleanup_loop` 运行（默认每小时），失败只记录日志，不影响主流程
+- [ ] 外部监控建议：Prometheus 抓取 `/metrics`，至少配置在线设备骤降、通知失败数 > 0、告警未处置堆积三类告警

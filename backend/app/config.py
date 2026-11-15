@@ -118,6 +118,12 @@ class Settings(BaseSettings):
     mqtt_tls: bool = False
     mqtt_qos: int = 1
 
+    # --- 监控与保留期 ---
+    # 为空时不暴露 /metrics；配置后需 X-Metrics-Token 或 ?token=
+    metrics_token: str | None = None
+    recording_retention_days: int = 30
+    app_install_retention_days: int = 365
+
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )

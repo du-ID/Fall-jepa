@@ -28,6 +28,7 @@ from .routers import (
     health,
     ingest,
     live_sessions,
+    metrics,
     mock_push,
     models,
     notifications,
@@ -97,6 +98,7 @@ async def trace_middleware(request, call_next):
 
 
 app.include_router(health.router)
+app.include_router(metrics.router)
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(ingest.router, prefix="/api/v1")
 app.include_router(devices.router, prefix="/api/v1")

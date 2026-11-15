@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from . import models
 from .config import settings
 from .db import SessionLocal
+from .retention_service import cleanup_once
 
 logger = logging.getLogger(__name__)
 
@@ -258,8 +259,11 @@ async def history_cleanup_loop() -> None:
         db = SessionLocal()
         try:
             removed = purge_expired(db)
-            if removed:
-                logger.info("history cleanup removed %s samples", removed)
+            retention = cleanup_once(db)
+            if removed or any(retention.values()):
+                logger.info(
+                    "cleanup removed history=%s retention=%s", removed, retention
+                )
         except Exception:
             logger.exception("history cleanup failed")
         finally:
