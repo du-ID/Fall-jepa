@@ -76,12 +76,16 @@ def ref_name(ref: str) -> str:
 
 
 def constraints(node: dict) -> str:
-    """从 minimum/maximum/pattern 生成 Field 参数片段。"""
+    """从 minimum/maximum/pattern/minLength/maxLength 生成 Field 参数片段。"""
     args = []
     if "minimum" in node:
         args.append(f"ge={node['minimum']}")
     if "maximum" in node:
         args.append(f"le={node['maximum']}")
+    if "minLength" in node:
+        args.append(f"min_length={node['minLength']}")
+    if "maxLength" in node:
+        args.append(f"max_length={node['maxLength']}")
     if "pattern" in node:
         args.append(f"pattern={node['pattern']!r}")
     return ", ".join(args)
@@ -116,7 +120,8 @@ class ModelGenerator:
                 if cls:
                     self.used_enums.add(cls)
                     return cls
-                return "str"
+                values = ", ".join(repr(value) for value in node["enum"])
+                return f"Literal[{values}]"
             if node.get("format") == "uuid":
                 return "UUID"
             return "str"
@@ -164,6 +169,9 @@ class ModelGenerator:
             '    model_config = ConfigDict(extra="forbid")',
         ]
         for name, node in props.items():
+            description = node.get("description")
+            if description:
+                lines.append(f"    # {description}")
             lines.append(self.field(name, node, name in required))
         return "\n".join(lines)
 
@@ -254,17 +262,17 @@ def main() -> int:
     enums = load_enums()
     OUT_PKG.mkdir(parents=True, exist_ok=True)
 
-    (OUT_PKG / "enums.py").write_text(gen_enums(enums), encoding="utf-8")
+    (OUT_PKG / "enums.py").write_text(gen_enums(enums), encoding="utf-8", newline="\n")
 
     gen = ModelGenerator(enums)
     models_text = gen.gen_models()
-    (OUT_PKG / "models.py").write_text(models_text, encoding="utf-8")
+    (OUT_PKG / "models.py").write_text(models_text, encoding="utf-8", newline="\n")
 
     # 从 models.py 收集类名
     model_class_names = re.findall(r"^class (\w+)", models_text, flags=re.M)
     enum_class_names = list(enums.keys())
     (OUT_PKG / "__init__.py").write_text(
-        gen_init(model_class_names, enum_class_names), encoding="utf-8"
+        gen_init(model_class_names, enum_class_names), encoding="utf-8", newline="\n"
     )
 
     print(f"生成完成 -> {OUT_PKG}")
