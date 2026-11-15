@@ -7,7 +7,7 @@ pydantic-settings==2.16.2
 PyJWT==2.15.1
 
 # 运行时实际依赖（此前漏记，容器/新机器部署必需）
-httpx==0.28.1
+httpx[http2]==0.28.1
 PyYAML==6.0.3
 pillow==11.3.0
 
@@ -17,3 +17,5 @@ psycopg[binary]==3.3.9
 alembic==1.20.1
 # 多实例事件广播与派发锁（未配置 REDIS_URL 时保持单实例）
 redis==8.1.0
+# FCM / APNs 的 JWT 签名（RS256 / ES256）
+cryptography==50.0.2

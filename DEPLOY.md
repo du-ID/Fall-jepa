@@ -154,6 +154,7 @@ docker compose up -d --force-recreate falljepa
 - [ ] 华为 AGC 已配置送达回执地址：`https://域名/api/v1/push/huawei/receipts?token=<PUSH_SECRET>`
 - [ ] 华为回执 `status=0` 后通知变为 `DELIVERED`；重复或失败回执幂等、不倒退
 - [ ] 回执重复上报幂等，状态不倒退
+- [ ] 真实推送服务商已切换为 `huawei` / `fcm` / `apns`，并完成一条测试推送
 - [ ] 免打扰/静音命中时降级为站内通知（`SKIPPED`）
 - [ ] `GET /push/stats` 管理员可用、护理人员 403
 

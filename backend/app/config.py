@@ -83,6 +83,22 @@ class Settings(BaseSettings):
     # 设备 Token 失效码，逗号分隔；命中后上层会标记 Token 为 INVALID
     huawei_push_invalid_codes: str = "80300001,80300007,80300008"
 
+    # --- FCM（Firebase Cloud Messaging v1）---
+    fcm_project_id: str | None = None
+    fcm_client_email: str | None = None
+    fcm_private_key: str | None = None
+    fcm_auth_url: str = "https://oauth2.googleapis.com/token"
+    fcm_api_base: str = "https://fcm.googleapis.com"
+    fcm_timeout_seconds: float = 5.0
+
+    # --- APNs（HTTP/2 + ES256 provider token）---
+    apns_team_id: str | None = None
+    apns_key_id: str | None = None
+    apns_private_key: str | None = None
+    apns_topic: str | None = None
+    apns_base_url: str = "https://api.push.apple.com"
+    apns_timeout_seconds: float = 5.0
+
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
