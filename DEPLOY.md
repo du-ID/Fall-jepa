@@ -171,6 +171,9 @@ docker compose up -d --force-recreate falljepa
 - [ ] 超时未回执的部署懒结算为 `TIMEOUT`
 - [ ] App 版本登记/发布 → `/app-updates/check` 返回 `NEW_VERSION` / `FORCE_UPDATE`
 - [ ] 灰度分桶对同一 `install_key` 结果稳定
+- [ ] 组织定向：仅目标组织客户端收到更新，其他组织返回 `ORGANIZATION_EXCLUDED`
+- [ ] 定时扩量：`rollout_plan` 按天递增，`/app-updates/check` 返回 effective `rollout_percent`
+- [ ] 版本对比：`GET /app-releases/{id}/compare?with_id=...` 返回字段差异
 
 ### 5.6 契约与回归
 

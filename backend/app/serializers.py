@@ -379,6 +379,8 @@ def app_release_dict(release: models.AppRelease) -> dict:
         "min_os_version": release.min_os_version,
         "status": release.status,
         "rollout_percent": release.rollout_percent,
+        "target_organization_ids": release.target_organization_ids or [],
+        "rollout_plan": release.rollout_plan,
         "published_at": to_ms(release.published_at),
         "created_by": release.created_by,
         "created_at": to_ms(release.created_at),

@@ -8,6 +8,7 @@
 因此不需要逐设备任务表，灰度用 install_key 稳定分桶表达。
 """
 import hashlib
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -63,6 +64,36 @@ def _rollout_bucket(platform: str, channel: str, install_key: str) -> int:
     return int(digest[:8], 16) % 100
 
 
+def _organization_allowed(
+    release: models.AppRelease, organization_id: str | None
+) -> bool:
+    targets = release.target_organization_ids or []
+    if not targets:
+        return True
+    return bool(organization_id) and organization_id in targets
+
+
+def _effective_rollout_percent(
+    release: models.AppRelease, now_ms: int | None = None
+) -> int:
+    """定时扩量：按 start_at 与每日增量计算当前放量比例，不改数据库。"""
+    percent = int(release.rollout_percent or 0)
+    plan = release.rollout_plan or {}
+    if not isinstance(plan, dict):
+        return percent
+
+    start_at = int(plan.get("start_at") or 0)
+    increment = int(plan.get("increment_per_day") or 0)
+    raw_max = plan.get("max_percent")
+    max_percent = int(raw_max) if raw_max is not None else 100
+    if start_at <= 0 or increment <= 0:
+        return min(percent, max_percent)
+
+    now = now_ms if now_ms is not None else int(time.time() * 1000)
+    elapsed_days = max(0, (now - start_at) // 86_400_000)
+    return min(max_percent, percent + elapsed_days * increment)
+
+
 def _evaluate_update(
     release: models.AppRelease,
     platform: str,
@@ -70,8 +101,16 @@ def _evaluate_update(
     version: str,
     build_number: int,
     install_key: str | None,
+    organization_id: str | None = None,
 ) -> dict:
-    """更新判定：新版本 / 强制更新 / 强制降级 / 灰度拦截，四处调用共用同一口径。"""
+    """更新判定：组织定向 / 新版本 / 强制更新 / 强制降级 / 灰度拦截。"""
+    if not _organization_allowed(release, organization_id):
+        return {
+            "update_available": False,
+            "force": False,
+            "reason": "ORGANIZATION_EXCLUDED",
+        }
+
     current = _version_tuple(version) or (0, 0, 0)
     latest = _version_tuple(release.version) or (0, 0, 0)
     min_supported = _version_tuple(release.min_supported_version)
@@ -100,8 +139,9 @@ def _evaluate_update(
         reason = "UP_TO_DATE"
 
     # 灰度只拦「自愿更新」；强制更新必须全量，否则会长期停留在不兼容版本
-    if targeted and not force and release.rollout_percent < 100 and install_key:
-        if _rollout_bucket(platform, channel, install_key) >= release.rollout_percent:
+    rollout_percent = _effective_rollout_percent(release)
+    if targeted and not force and rollout_percent < 100 and install_key:
+        if _rollout_bucket(platform, channel, install_key) >= rollout_percent:
             targeted = False
             reason = "ROLLOUT_HOLD"
 
@@ -169,6 +209,15 @@ class RegisterReleaseRequest(BaseModel):
     min_os_version: str | None = Field(default=None, max_length=32)
 
 
+class RolloutPlan(BaseModel):
+    """定时扩量：从 start_at 起每天增加 increment_per_day，直到 max_percent。"""
+
+    model_config = ConfigDict(extra="forbid")
+    start_at: int = Field(ge=0)
+    increment_per_day: int = Field(ge=1, le=100)
+    max_percent: int = Field(default=100, ge=0, le=100)
+
+
 class PublishReleaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -176,6 +225,9 @@ class PublishReleaseRequest(BaseModel):
     # 不传表示沿用登记值；传 null / 空串表示清空最低支持版本
     force_update: bool | None = None
     min_supported_version: str | None = Field(default=None, pattern=VERSION_PATTERN)
+    # 组织定向灰度：空/不传表示全组织
+    target_organization_ids: list[str] | None = Field(default=None, max_length=200)
+    rollout_plan: RolloutPlan | None = None
 
 
 class InstallReportRequest(BaseModel):
@@ -316,6 +368,10 @@ def publish_app_release(
     if body.force_update is not None:
         release.force_update = body.force_update
     release.min_supported_version = body.min_supported_version
+    if body.target_organization_ids is not None:
+        release.target_organization_ids = body.target_organization_ids
+    if body.rollout_plan is not None:
+        release.rollout_plan = body.rollout_plan.model_dump()
     release.published_at = _now()
 
     # 发布即触达：给仍在旧版本的安装用户写站内通知，推送由后台 Outbox 派发
@@ -428,6 +484,7 @@ def check_app_update(
     build_number: int = Query(default=0, ge=0),
     channel: Channel = Query(default="STABLE"),
     install_key: str | None = Query(default=None, min_length=4, max_length=64),
+    organization_id: str | None = Query(default=None, max_length=36),
     db: Session = Depends(get_db),
 ):
     """客户端更新检查（公开接口，登录前也需要能升级）。
@@ -452,7 +509,13 @@ def check_app_update(
         )
 
     verdict = _evaluate_update(
-        release, platform, channel, version, build_number, install_key
+        release,
+        platform,
+        channel,
+        version,
+        build_number,
+        install_key,
+        organization_id,
     )
     return ok(
         {
@@ -463,8 +526,51 @@ def check_app_update(
             "update_available": verdict["update_available"],
             "force": verdict["force"],
             "reason": verdict["reason"],
-            "rollout_percent": release.rollout_percent,
+            "rollout_percent": _effective_rollout_percent(release),
             "latest": app_release_dict(release),
+        }
+    )
+
+
+@router.get("/app-releases/{app_release_id}/compare")
+def compare_app_release(
+    app_release_id: str,
+    with_id: str = Query(...),
+    user=Depends(require_roles(*APP_READ_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """版本对比：返回两个版本的字段差异，便于发布前复核。"""
+    left = db.get(models.AppRelease, app_release_id)
+    right = db.get(models.AppRelease, with_id)
+    if left is None or right is None:
+        raise AppError(404, "APP_RELEASE_NOT_FOUND", "版本不存在")
+
+    fields = (
+        "platform",
+        "channel",
+        "version",
+        "build_number",
+        "size_bytes",
+        "force_update",
+        "min_supported_version",
+        "min_os_version",
+        "release_notes",
+        "status",
+        "rollout_percent",
+        "target_organization_ids",
+        "rollout_plan",
+    )
+    differences = {}
+    for field in fields:
+        from_value = getattr(left, field)
+        to_value = getattr(right, field)
+        if from_value != to_value:
+            differences[field] = {"from": from_value, "to": to_value}
+    return ok(
+        {
+            "left": app_release_dict(left),
+            "right": app_release_dict(right),
+            "differences": differences,
         }
     )
 

@@ -365,6 +365,10 @@ class AppRelease(Base):
     # DRAFT -> PUBLISHED -> WITHDRAWN
     status: Mapped[str] = mapped_column(String(16), default="DRAFT", index=True)
     rollout_percent: Mapped[int] = mapped_column(Integer, default=100)
+    # 组织定向灰度：为空表示全组织；否则只有列表内组织可见
+    target_organization_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # 定时扩量：start_at(UTC 毫秒) / increment_per_day / max_percent
+    rollout_plan: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
