@@ -11,8 +11,8 @@ httpx==0.28.1
 PyYAML==6.0.3
 pillow==11.3.0
 
-# 切 PostgreSQL 时启用
-# psycopg[binary]>=3.2
+# PostgreSQL 驱动（SQLite 部署时不会加载）
+psycopg[binary]==3.3.9
 # 数据库迁移
 alembic==1.20.1
 # 多实例事件广播与派发锁（未配置 REDIS_URL 时保持单实例）

@@ -6,7 +6,7 @@ UUID 统一以字符串存储（String(36)），兼容 SQLite / PostgreSQL，
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -58,7 +58,7 @@ class RiskState(Base):
     risk: Mapped[float] = mapped_column(Float)
     risk_level: Mapped[str] = mapped_column(String(16))
     model_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    inferred_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    inferred_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -79,7 +79,7 @@ class RiskSample(Base):
     risk: Mapped[float] = mapped_column(Float)
     risk_level: Mapped[str] = mapped_column(String(16))
     model_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    inferred_at: Mapped[int] = mapped_column(Integer)
+    inferred_at: Mapped[int] = mapped_column(BigInteger)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -120,7 +120,7 @@ class Event(Base):
     risk: Mapped[float] = mapped_column(Float)
     risk_level: Mapped[str] = mapped_column(String(16))
     model_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    created_at: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 事件发生时间（UTC 毫秒）
+    created_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # 事件发生时间（UTC 毫秒）
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)  # 云端接收时间
 
 
@@ -487,7 +487,7 @@ class AuditLog(Base):
     resource_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
     resource_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     result: Mapped[str] = mapped_column(String(16))  # SUCCESS / DENIED
-    occurred_at: Mapped[int] = mapped_column(Integer, index=True)  # UTC 毫秒
+    occurred_at: Mapped[int] = mapped_column(BigInteger, index=True)  # UTC 毫秒
     trace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # 请求端形态（console-pc / console-mobile / edge-agent），来自 X-Client-Type

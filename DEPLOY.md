@@ -265,7 +265,7 @@ docker compose up -d --build
 
 - [ ] 配置 `REDIS_URL`：事件总线通过 Redis Pub/Sub 跨实例广播，通知派发用 Redis 锁保证同一轮只有一个实例投递
 - [ ] 未配置 Redis 时：WebSocket 只能收到本实例产生的事件，通知派发会重复（服务商侧可能收到重复推送）
-- [ ] 数据库换成 PostgreSQL（SQLite 多实例写并发不可靠）；`DATABASE_URL=postgresql+psycopg://...`，并在镜像依赖中启用 `psycopg[binary]`
+- [ ] 数据库换成 PostgreSQL（SQLite 多实例写并发不可靠）：`DATABASE_URL=postgresql+psycopg://...`（驱动已内置），并执行 `docker compose run --rm falljepa alembic upgrade head`
 - [ ] 移除或参数化 `container_name`（compose 不允许同名容器扩展）
 - [ ] 启动多个副本：
 
