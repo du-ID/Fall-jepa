@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     upload_url_ttl_seconds: int = 900
     playback_url_ttl_seconds: int = 300
     recording_max_bytes: int = 50 * 1024 * 1024
+    # local：本地目录 + HMAC 签名；s3：OBS / MinIO 预签名直传
+    storage_backend: str = "local"
+    s3_endpoint_url: str | None = None
+    s3_bucket: str | None = None
+    s3_access_key: str | None = None
+    s3_secret_key: str | None = None
+    s3_region: str = "cn-north-4"
 
     # --- 实时视频（Cloud 签发短期 token，Edge 供流、客户端直连） ---
     # Edge 供流地址；本地由 simulator/live_server.py 在 9100 端口模拟

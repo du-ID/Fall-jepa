@@ -130,19 +130,25 @@ def create_upload_url(
     recording.uploaded_at = None
     db.commit()
 
-    token, expires_at = storage.issue_token(
-        recording.recording_id, "upload", settings.upload_url_ttl_seconds
+    target = storage.issue_upload_target(
+        recording.recording_id,
+        recording.object_key,
+        body.content_type,
+        settings.upload_url_ttl_seconds,
     )
     base = str(request.base_url).rstrip("/")
+    upload_url = target["url"] or (
+        f"{base}/api/v1/storage/recordings/{recording.recording_id}?token={target['token']}"
+    )
     return ok(
         {
             "recording_id": recording.recording_id,
             "event_id": event_id,
             "object_key": recording.object_key,
-            "method": "PUT",
-            "upload_url": f"{base}/api/v1/storage/recordings/{recording.recording_id}?token={token}",
-            "headers": {"Content-Type": body.content_type},
-            "expires_at": expires_at,
+            "method": target["method"],
+            "upload_url": upload_url,
+            "headers": target["headers"],
+            "expires_at": target["expires_at"],
         }
     )
 
@@ -157,6 +163,9 @@ async def upload_recording(
     """对象存储直传端点：只校验签名 URL 与状态，不改变业务状态。"""
     if storage.verify_token(token, "upload") != recording_id:
         raise AppError(403, "VIDEO_URL_INVALID", "播放或上传地址无效")
+    if storage.backend() == "s3":
+        # S3 模式由预签名 URL 直传对象存储，不经过本服务
+        raise AppError(404, "RECORDING_NOT_FOUND", "录像不存在")
 
     recording = db.get(models.Recording, recording_id)
     if recording is None:
@@ -266,8 +275,10 @@ def create_playback_url(
     if recording.status != "UPLOADED":
         raise AppError(409, "VIDEO_NOT_READY", "录像尚未上传完成")
 
-    token, expires_at = storage.issue_token(
-        recording.recording_id, "playback", settings.playback_url_ttl_seconds
+    target = storage.issue_playback_target(
+        recording.recording_id,
+        recording.object_key,
+        settings.playback_url_ttl_seconds,
     )
     base = str(request.base_url).rstrip("/")
     record(
@@ -280,12 +291,10 @@ def create_playback_url(
         detail={"event_id": event_id},
         request=request,
     )
-    return ok(
-        {
-            "url": f"{base}/api/v1/storage/recordings/{recording.recording_id}?token={token}",
-            "expires_at": expires_at,
-        }
+    url = target["url"] or (
+        f"{base}/api/v1/storage/recordings/{recording.recording_id}?token={target['token']}"
     )
+    return ok({"url": url, "expires_at": target["expires_at"]})
 
 
 @router.get("/storage/recordings/{recording_id}")
@@ -297,6 +306,9 @@ def download_recording(
     """播放端点：只认短期签名 URL（与真实 OBS 预签名地址一致），不再要求 JWT。"""
     if storage.verify_token(token, "playback") != recording_id:
         raise AppError(403, "VIDEO_URL_INVALID", "播放或上传地址无效")
+    if storage.backend() == "s3":
+        # S3 模式播放走预签名 GET，不经过本服务
+        raise AppError(404, "RECORDING_NOT_FOUND", "录像不存在")
 
     recording = db.get(models.Recording, recording_id)
     if recording is None:

@@ -1,8 +1,8 @@
-"""本地对象存储适配器（模拟 OBS）。
+"""对象存储适配：本地目录（开发）与 S3 兼容（OBS / MinIO，生产）。
 
-真实部署时由 OBS/S3 提供对象存储与预签名 URL；本地没有云凭据，
-用「本地目录 + HMAC 短期签名 URL」复刻同一套语义：
-申请上传授权 -> 凭签名 URL 直传 -> 完成回调 -> 签发短期播放地址。
+本地用「目录 + HMAC 短期签名 URL」复刻直传语义；S3 模式直接返回预签名 URL。
+业务层只依赖 issue_upload_target / issue_playback_target / object_exists /
+file_meta / remove_object，切换后端不改路由逻辑。
 
 签名 token 为 base64url(payload).hex_hmac，payload 含 recording_id、
 用途（upload / playback）与过期时间；签名或用途不匹配按 VIDEO_URL_INVALID、
@@ -26,6 +26,10 @@ SUPPORTED_CONTENT_TYPES = {
     "video/quicktime": ".mov",
     "video/webm": ".webm",
 }
+
+
+def backend() -> str:
+    return (settings.storage_backend or "local").lower()
 
 
 def storage_root() -> Path:
@@ -83,12 +87,121 @@ def verify_token(token: str, purpose: str) -> str:
     return str(payload.get("r"))
 
 
+_s3_client = None
+
+
+def _client():
+    """惰性创建 S3 客户端；OBS 使用 S3 兼容 endpoint。"""
+    global _s3_client
+    if _s3_client is None:
+        import boto3
+
+        if not settings.s3_bucket:
+            raise RuntimeError("未配置 S3_BUCKET")
+        _s3_client = boto3.client(
+            "s3",
+            endpoint_url=settings.s3_endpoint_url,
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
+            region_name=settings.s3_region,
+        )
+    return _s3_client
+
+
+def reset_s3_client() -> None:
+    """清空客户端缓存，供测试与凭据轮换使用。"""
+    global _s3_client
+    _s3_client = None
+
+
+def _expires_at(ttl_seconds: int) -> int:
+    return (int(time.time()) + ttl_seconds) * 1000
+
+
+def issue_upload_target(
+    recording_id: str, object_key: str, content_type: str, ttl_seconds: int
+) -> dict:
+    """返回上传目标：S3 为预签名 PUT；本地为带 token 的本服务端点。"""
+    if backend() == "s3":
+        url = _client().generate_presigned_url(
+            "put_object",
+            Params={
+                "Bucket": settings.s3_bucket,
+                "Key": object_key,
+                "ContentType": content_type,
+            },
+            ExpiresIn=ttl_seconds,
+        )
+        return {
+            "kind": "s3",
+            "url": url,
+            "method": "PUT",
+            "headers": {"Content-Type": content_type},
+            "expires_at": _expires_at(ttl_seconds),
+            "token": None,
+        }
+
+    token, expires_at = issue_token(recording_id, "upload", ttl_seconds)
+    return {
+        "kind": "local",
+        "url": None,
+        "method": "PUT",
+        "headers": {"Content-Type": content_type},
+        "expires_at": expires_at,
+        "token": token,
+    }
+
+
+def issue_playback_target(
+    recording_id: str, object_key: str, ttl_seconds: int
+) -> dict:
+    """返回播放目标：S3 为预签名 GET；本地为带 token 的本服务端点。"""
+    if backend() == "s3":
+        url = _client().generate_presigned_url(
+            "get_object",
+            Params={"Bucket": settings.s3_bucket, "Key": object_key},
+            ExpiresIn=ttl_seconds,
+        )
+        return {
+            "kind": "s3",
+            "url": url,
+            "expires_at": _expires_at(ttl_seconds),
+            "token": None,
+        }
+
+    token, expires_at = issue_token(recording_id, "playback", ttl_seconds)
+    return {"kind": "local", "url": None, "expires_at": expires_at, "token": token}
+
+
 def object_exists(object_key: str) -> bool:
+    if backend() == "s3":
+        try:
+            _client().head_object(Bucket=settings.s3_bucket, Key=object_key)
+            return True
+        except Exception:
+            return False
     return object_path(object_key).is_file()
 
 
 def file_meta(object_key: str) -> tuple[int, str]:
-    """返回 (文件大小, sha256)。文件不存在按 RECORDING_NOT_FOUND 处理。"""
+    """返回 (对象大小, sha256)。S3 对象没有现成摘要，流式下载计算。"""
+    if backend() == "s3":
+        client = _client()
+        try:
+            head = client.head_object(Bucket=settings.s3_bucket, Key=object_key)
+        except Exception:
+            raise AppError(404, "RECORDING_NOT_FOUND", "录像不存在")
+
+        size = int(head.get("ContentLength") or 0)
+        digest = hashlib.sha256()
+        body = client.get_object(Bucket=settings.s3_bucket, Key=object_key)["Body"]
+        if hasattr(body, "iter_chunks"):
+            for chunk in body.iter_chunks(chunk_size=1024 * 1024):
+                digest.update(chunk)
+        else:  # pragma: no cover - 兼容简化客户端
+            digest.update(body.read())
+        return size, digest.hexdigest()
+
     path = object_path(object_key)
     if not path.is_file():
         raise AppError(404, "RECORDING_NOT_FOUND", "录像不存在")
@@ -100,6 +213,10 @@ def file_meta(object_key: str) -> tuple[int, str]:
 
 
 def remove_object(object_key: str) -> None:
+    if backend() == "s3":
+        _client().delete_object(Bucket=settings.s3_bucket, Key=object_key)
+        return
+
     path = object_path(object_key)
     path.unlink(missing_ok=True)
     # 目录已空则顺手删除，避免删除录像后留下空目录

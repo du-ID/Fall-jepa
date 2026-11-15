@@ -290,3 +290,13 @@ docker compose ps
 - [ ] Topic 中的 device_id 必须与消息信封一致，不一致直接丢弃
 - [ ] 验证：MQTT 发布 heartbeat 后设备上线；发布 EVENT_CREATED 生成事件与告警
 - [ ] 当前下行命令 / OTA 仍走 REST 轮询；MQTT 下行发布尚未接入，后续可复用同一客户端
+---
+
+## 11. 对象存储（OBS / S3，可选）
+
+- [ ] `STORAGE_BACKEND=s3`，配置 `S3_ENDPOINT_URL` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_REGION`
+- [ ] 华为 OBS 使用 S3 兼容 endpoint；bucket 需允许预签名 PUT / GET
+- [ ] 上传返回预签名 PUT URL；完成后 `head_object` 校验存在与大小，并流式计算 sha256
+- [ ] 播放返回预签名 GET URL；删除走 `delete_object`
+- [ ] 本地模式（`STORAGE_BACKEND=local`）保持原有签名 URL 行为；S3 模式下本地上传 / 播放端点返回 404
+- [ ] 验证：申请上传 URL → PUT 对象 → complete 回调成功 → 申请播放 URL 可下载
