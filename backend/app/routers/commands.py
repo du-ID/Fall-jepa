@@ -25,8 +25,9 @@ from ..device_auth import ensure_device_token
 from ..errors import AppError
 from ..events_bus import bus
 from ..models import User
+from ..mqtt_downlink import publish_command
 from ..response import ok
-from ..serializers import command_dict
+from ..serializers import command_dict, to_ms
 
 router = APIRouter(tags=["commands"])
 
@@ -80,6 +81,11 @@ def create_command(
             return ok(command_dict(existing))
     db.add(command)
     db.commit()
+
+    # MQTT 双通道：发布成功标记 SENT，轮询接口只取 PENDING，避免同一命令被重复下发
+    if publish_command(command):
+        command.task_status = "SENT"
+        db.commit()
 
     data = command_dict(command)
     bus.publish({"type": "COMMAND_CREATED", "data": data})

@@ -123,6 +123,18 @@ class MqttConsumer:
         finally:
             self._client = None
 
+    def publish_json(self, topic: str, payload: dict) -> bool:
+        """QoS 由 MQTT_QOS 控制；未启用/未连接时返回 False，调用方保留轮询兜底。"""
+        if self._client is None or mqtt is None:
+            return False
+        info = self._client.publish(
+            topic,
+            json.dumps(payload, ensure_ascii=False),
+            qos=settings.mqtt_qos,
+            retain=False,
+        )
+        return getattr(info, "rc", 1) == 0
+
     @staticmethod
     def _on_connect(client, userdata, flags, reason_code, properties=None):
         if reason_code == 0:

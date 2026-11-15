@@ -16,6 +16,7 @@ from ..db import get_db
 from ..device_auth import ensure_device_token
 from ..deps import DEVICE_READ_ROLES, SYSTEM_ADMIN, require_roles
 from ..errors import AppError
+from ..mqtt_downlink import publish_ota
 from ..ota_service import (
     DEPLOYMENT_TTL,
     counts_of,
@@ -240,6 +241,10 @@ def deploy_model(
         model.lifecycle = "PRODUCTION"
     db.commit()
 
+    # MQTT 双通道：发布成功标记 SENT，轮询只取 PENDING；失败保持 PENDING
+    if publish_ota(deployment, model, tasks):
+        db.commit()
+
     data = deployment_dict(deployment, model.model_version, counts_of(tasks))
     publish_deployment(deployment, model.model_version, tasks)
     record(
@@ -296,6 +301,10 @@ def rollback_model(
     current.lifecycle = "DEPRECATED"
     target.lifecycle = "PRODUCTION"
     db.commit()
+
+    # MQTT 双通道：发布成功标记 SENT，轮询只取 PENDING；失败保持 PENDING
+    if publish_ota(deployment, target, tasks):
+        db.commit()
 
     data = deployment_dict(deployment, target.model_version, counts_of(tasks))
     publish_deployment(deployment, target.model_version, tasks)
