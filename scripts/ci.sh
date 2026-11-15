@@ -18,8 +18,8 @@ echo "==> pytest"
 ( cd backend && "$PYTHON" -m pytest -q )
 
 echo "==> alembic upgrade"
-TMP_DB="$(mktemp -u).db"
+TMP_DB=".ci-migrate.db"
 trap 'rm -f "$TMP_DB" "$TMP_DB-wal" "$TMP_DB-shm"' EXIT
-DATABASE_URL="sqlite:///${TMP_DB}" "$PYTHON" -m alembic -c backend/alembic.ini upgrade head
+DATABASE_URL="sqlite:///./${TMP_DB}" "$PYTHON" -m alembic -c backend/alembic.ini upgrade head
 
 echo "CI OK"
