@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     debug: bool = True
     # 本地默认 SQLite；生产切 PostgreSQL，见 .env.example
     database_url: str = "sqlite:///./falljepa.db"
+    # 启动时自动执行 Alembic 迁移；多实例部署改为 false，并用一次性任务迁移
+    migrate_on_start: bool = True
     # S0 预留：接真实 Redis 时启用
     redis_url: str | None = None
     # 通知派发跨实例锁的 TTL，需覆盖一轮派发（默认 20 条 × 服务商超时）

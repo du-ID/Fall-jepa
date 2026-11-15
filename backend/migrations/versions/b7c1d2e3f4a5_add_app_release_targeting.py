@@ -16,11 +16,19 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    columns = {
+        column["name"] for column in sa.inspect(bind).get_columns("app_releases")
+    }
+    if "target_organization_ids" in columns and "rollout_plan" in columns:
+        return
     with op.batch_alter_table("app_releases") as batch_op:
-        batch_op.add_column(
-            sa.Column("target_organization_ids", sa.JSON(), nullable=True)
-        )
-        batch_op.add_column(sa.Column("rollout_plan", sa.JSON(), nullable=True))
+        if "target_organization_ids" not in columns:
+            batch_op.add_column(
+                sa.Column("target_organization_ids", sa.JSON(), nullable=True)
+            )
+        if "rollout_plan" not in columns:
+            batch_op.add_column(sa.Column("rollout_plan", sa.JSON(), nullable=True))
 
 
 def downgrade() -> None:

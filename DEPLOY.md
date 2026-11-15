@@ -224,13 +224,21 @@ docker run --rm \
 - 日志为 json-file，单文件 10MB × 3（compose 已配置）
 - 外部监控探测 `GET /health`；关键错误关注 `AUTH_*`、`ALARM_*`、`PUSH_*`
 
-### 6.4 数据迁移
+### 6.4 数据迁移与启动
+
+- 默认启动时自动执行 `alembic upgrade head`（`MIGRATE_ON_START=true`，适合单实例）。
+- 空库直接建表；历史库（有业务表但无 `alembic_version`）自动 `stamp` 初始基线后升级。
+- 多实例部署：所有实例设 `MIGRATE_ON_START=false`，部署前执行一次：
 
 ```bash
-# 新库/升级
-docker compose run --rm falljepa alembic upgrade head
-# 已有数据的旧库首次接入迁移
-docker compose run --rm falljepa alembic stamp head
+docker compose run --rm falljepa python -m app.migrate
+```
+
+- 手动执行与排障：
+
+```bash
+docker compose run --rm falljepa python -m app.migrate
+docker compose exec falljepa python -m alembic current
 ```
 
 ---

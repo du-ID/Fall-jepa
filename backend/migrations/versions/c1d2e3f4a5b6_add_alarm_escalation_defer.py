@@ -16,13 +16,27 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table("alarm_rules") as batch_op:
-        batch_op.add_column(sa.Column("escalation_levels", sa.JSON(), nullable=True))
-    with op.batch_alter_table("alarms") as batch_op:
-        batch_op.add_column(
-            sa.Column("deferred_until", sa.DateTime(timezone=True), nullable=True)
-        )
-        batch_op.add_column(sa.Column("defer_reason", sa.String(length=256), nullable=True))
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    rule_columns = {
+        column["name"] for column in inspector.get_columns("alarm_rules")
+    }
+    alarm_columns = {column["name"] for column in inspector.get_columns("alarms")}
+
+    if "escalation_levels" not in rule_columns:
+        with op.batch_alter_table("alarm_rules") as batch_op:
+            batch_op.add_column(sa.Column("escalation_levels", sa.JSON(), nullable=True))
+
+    if "deferred_until" not in alarm_columns or "defer_reason" not in alarm_columns:
+        with op.batch_alter_table("alarms") as batch_op:
+            if "deferred_until" not in alarm_columns:
+                batch_op.add_column(
+                    sa.Column("deferred_until", sa.DateTime(timezone=True), nullable=True)
+                )
+            if "defer_reason" not in alarm_columns:
+                batch_op.add_column(
+                    sa.Column("defer_reason", sa.String(length=256), nullable=True)
+                )
 
 
 def downgrade() -> None:
