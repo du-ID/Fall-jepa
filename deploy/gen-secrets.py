@@ -27,7 +27,17 @@ replacements = {
 for key, value in replacements.items():
     text = re.sub(rf"^{key}=.*$", f"{key}={value}", text, flags=re.M)
 
-target.write_text(text, encoding="utf-8")
+# 清理模板里的"必填"提示，避免和已生成的值混淆
+text = text.replace("所有 <必填> 项上线前必须替换。", "密钥已由 deploy/gen-secrets.py 生成，请勿提交。")
+text = text.replace("# <必填>", "# 已生成：")
+text = re.sub(
+    r"^LIVE_STREAM_BASE_URL=.*$",
+    "LIVE_STREAM_BASE_URL=https://your-domain.com/edge",
+    text,
+    flags=re.M,
+)
+
+target.write_text(text, encoding="utf-8", newline="\n")
 print(f"已生成 {target}")
 print("密钥已写入文件，不在终端打印。")
 print("提醒：")
