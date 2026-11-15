@@ -1,6 +1,9 @@
 (function () {
   "use strict";
 
+  var FJ_LABELS = window.FJ_LABELS || {};
+  var FJ_UTILS = window.FJ_UTILS || {};
+
   var API = "/api/v1";
   var SESSION_KEY = "fj.session";
   var THEME_KEY = "fj.theme";
@@ -44,136 +47,65 @@
     reloadTimer: null
   };
 
-  var ROLE_LABEL = {
-    SYSTEM_ADMIN: "系统管理员",
-    ORGANIZATION_ADMIN: "机构管理员",
-    CARE_STAFF: "护理人员",
-    FAMILY: "家属",
-    VIEWER: "只读访客"
-  };
-  var LEVEL_LABEL = { SAFE: "安全", WARNING: "预警", CRITICAL: "危急" };
-  var LEVEL_CLASS = { SAFE: "ok", WARNING: "warn", CRITICAL: "bad" };
-  var ALARM_STATUS_LABEL = {
-    NEW: "待处理", ASSIGNED: "已接手", ACKNOWLEDGED: "已确认",
-    IN_PROGRESS: "处理中", RESOLVED: "已关闭"
-  };
-  var ALARM_STATUS_CLASS = {
-    NEW: "bad", ASSIGNED: "warn", ACKNOWLEDGED: "info",
-    IN_PROGRESS: "violet", RESOLVED: "ok"
-  };
-  var ALARM_ACTION_LABEL = {
-    CREATED: "告警创建", ASSIGNED: "接手", ACKNOWLEDGED: "确认收到",
-    IN_PROGRESS: "到场处理", RESOLVED: "关闭告警", ESCALATED: "超时升级"
-  };
-  var ESCALATE_ROLE_LABEL = {
-    ORGANIZATION_ADMIN: "机构管理员", SYSTEM_ADMIN: "系统管理员"
-  };
-  var EVENT_RESULTS = [
-    ["CONFIRMED_FALL", "确认跌倒"],
-    ["FALSE_ALARM", "误报"],
-    ["NEAR_FALL", "险些跌倒"],
-    ["NO_PERSON", "无人"],
-    ["DEVICE_ERROR", "设备异常"],
-    ["UNKNOWN", "未知"]
-  ];
-  var ALARM_ACTORS = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN", "CARE_STAFF"];
-  var COMMAND_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
-  var AUDIT_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
-  var FAMILY_ADMIN_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
-  var USER_ADMIN_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
-  var ORG_MANAGER_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
-  var PUSH_ADMIN_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
-  var STATUS_LABEL = { ACTIVE: "启用", INACTIVE: "停用" };
-  var APP_STATUS_LABEL = {
-    PENDING: "待审核", APPROVED: "已通过", REJECTED: "已驳回", ACTIVATED: "已激活"
-  };
-  var APP_STATUS_CLASS = {
-    PENDING: "warn", APPROVED: "info", REJECTED: "bad", ACTIVATED: "ok"
-  };
-  var VIDEO_STATUS_LABEL = {
-    PENDING_UPLOAD: "待上传", UPLOADED: "已上传", FAILED: "上传失败", DELETED: "已删除"
-  };
-  var LIVE_STATUS_LABEL = {
-    REQUESTED: "等待设备接入", CONNECTING: "连接中", ACTIVE: "播放中",
-    ENDED: "已结束", FAILED: "连接失败", TIMEOUT: "已超时"
-  };
-  var LIVE_STATUS_CLASS = {
-    REQUESTED: "warn", CONNECTING: "info", ACTIVE: "ok", ENDED: "gray",
-    FAILED: "bad", TIMEOUT: "warn"
-  };
-  var LIVE_VIEW_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN", "CARE_STAFF"];
+  var ROLE_LABEL = FJ_LABELS.ROLE_LABEL;
+  var LEVEL_LABEL = FJ_LABELS.LEVEL_LABEL;
+  var LEVEL_CLASS = FJ_LABELS.LEVEL_CLASS;
+  var ALARM_STATUS_LABEL = FJ_LABELS.ALARM_STATUS_LABEL;
+  var ALARM_STATUS_CLASS = FJ_LABELS.ALARM_STATUS_CLASS;
+  var ALARM_ACTION_LABEL = FJ_LABELS.ALARM_ACTION_LABEL;
+  var ESCALATE_ROLE_LABEL = FJ_LABELS.ESCALATE_ROLE_LABEL;
+  var EVENT_RESULTS = FJ_LABELS.EVENT_RESULTS;
+  var ALARM_ACTORS = FJ_LABELS.ALARM_ACTORS;
+  var COMMAND_ROLES = FJ_LABELS.COMMAND_ROLES;
+  var AUDIT_ROLES = FJ_LABELS.AUDIT_ROLES;
+  var FAMILY_ADMIN_ROLES = FJ_LABELS.FAMILY_ADMIN_ROLES;
+  var USER_ADMIN_ROLES = FJ_LABELS.USER_ADMIN_ROLES;
+  var ORG_MANAGER_ROLES = FJ_LABELS.ORG_MANAGER_ROLES;
+  var PUSH_ADMIN_ROLES = FJ_LABELS.PUSH_ADMIN_ROLES;
+  var STATUS_LABEL = FJ_LABELS.STATUS_LABEL;
+  // 与历史实现保持一致：先取开户申请状态表，后续再被发布状态表覆盖
+  var APP_STATUS_LABEL = FJ_LABELS.APP_APPLICATION_STATUS_LABEL;
+  var APP_STATUS_CLASS = FJ_LABELS.APP_APPLICATION_STATUS_CLASS;
+  var VIDEO_STATUS_LABEL = FJ_LABELS.VIDEO_STATUS_LABEL;
+  var LIVE_STATUS_LABEL = FJ_LABELS.LIVE_STATUS_LABEL;
+  var LIVE_STATUS_CLASS = FJ_LABELS.LIVE_STATUS_CLASS;
+  var LIVE_VIEW_ROLES = FJ_LABELS.LIVE_VIEW_ROLES;
   // 画质预设必须与后端 live_session.RESOLUTIONS / FPS_PRESETS / QUALITY_PRESETS 一致
-  var LIVE_RESOLUTIONS = [
-    ["640x360", "360p · 640×360"],
-    ["854x480", "480p · 854×480"],
-    ["1280x720", "720p · 1280×720"]
-  ];
-  var LIVE_FPS = [5, 8, 15];
-  var LIVE_QUALITY = [[50, "低"], [70, "中"], [88, "高"]];
+  var LIVE_RESOLUTIONS = FJ_LABELS.LIVE_RESOLUTIONS;
+  var LIVE_FPS = FJ_LABELS.LIVE_FPS;
+  var LIVE_QUALITY = FJ_LABELS.LIVE_QUALITY;
 
-  function $(sel, root) { return (root || document).querySelector(sel); }
-  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  var DEVICE_TYPE_LABEL = FJ_LABELS.DEVICE_TYPE_LABEL;
+  var MODEL_LIFECYCLE_LABEL = FJ_LABELS.MODEL_LIFECYCLE_LABEL;
+  var MODEL_LIFECYCLE_CLASS = FJ_LABELS.MODEL_LIFECYCLE_CLASS;
+  var DEPLOY_STATUS_CLASS = FJ_LABELS.DEPLOY_STATUS_CLASS;
+  var DEPLOY_KIND_LABEL = FJ_LABELS.DEPLOY_KIND_LABEL;
+  var NOTIFY_TYPE_LABEL = FJ_LABELS.NOTIFY_TYPE_LABEL;
+  var NOTIFY_TYPES = FJ_LABELS.NOTIFY_TYPES;
+  var NOTIFY_LEVELS = FJ_LABELS.NOTIFY_LEVELS;
+  var DELIVERY_LABEL = FJ_LABELS.DELIVERY_LABEL;
+  var DELIVERY_CLASS = FJ_LABELS.DELIVERY_CLASS;
+  var APP_PLATFORM_LABEL = FJ_LABELS.APP_PLATFORM_LABEL;
+  var PAGE_META = FJ_LABELS.PAGE_META;
 
-  function esc(value) {
-    if (value === null || value === undefined || value === "") return "—";
-    return String(value).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-
+  var $ = FJ_UTILS.$;
+  var $all = FJ_UTILS.$all;
+  var esc = FJ_UTILS.esc;
   // 表单 value 不能用 esc：esc 会把空串渲染成占位符「—」
-  function escAttr(value) {
-    if (value === null || value === undefined) return "";
-    return String(value).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
+  var escAttr = FJ_UTILS.escAttr;
+  var shortId = FJ_UTILS.shortId;
 
-  function shortId(id) {
-    if (!id) return "—";
-    return String(id).slice(0, 8);
-  }
-
-  function fmtMs(ms) {
-    if (!ms) return "—";
-    return new Date(ms).toLocaleString("zh-CN", { hour12: false });
-  }
-
-  function fmtDuration(ms) {
-    if (typeof ms !== "number" || ms < 0) return "—";
-    var seconds = Math.floor(ms / 1000);
-    if (seconds < 60) return seconds + " 秒";
-    var minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return minutes + " 分钟";
-    return Math.floor(minutes / 60) + " 小时 " + (minutes % 60) + " 分钟";
-  }
+  var fmtMs = FJ_UTILS.fmtMs;
+  var fmtDuration = FJ_UTILS.fmtDuration;
 
   function eventResultLabel(code) {
     var hit = EVENT_RESULTS.filter(function (item) { return item[0] === code; })[0];
     return hit ? hit[1] : code;
   }
 
-  function fmtIso(iso) {
-    if (!iso) return "—";
-    var d = new Date(iso);
-    if (isNaN(d.getTime())) return iso;
-    return d.toLocaleString("zh-CN", { hour12: false });
-  }
+  var fmtIso = FJ_UTILS.fmtIso;
 
-  function ago(iso) {
-    if (!iso) return "—";
-    var t = new Date(iso).getTime();
-    if (isNaN(t)) return "—";
-    var diff = Date.now() - t;
-    if (diff < 0) diff = 0;
-    var s = Math.floor(diff / 1000);
-    if (s < 60) return s + " 秒前";
-    var m = Math.floor(s / 60);
-    if (m < 60) return m + " 分钟前";
-    var h = Math.floor(m / 60);
-    if (h < 24) return h + " 小时前";
-    return Math.floor(h / 24) + " 天前";
-  }
+  var ago = FJ_UTILS.ago;
 
   function levelBadge(level) {
     if (!level) return '<span class="badge gray">未知</span>';
@@ -202,7 +134,6 @@
     return '<span class="badge ' + cls + '">' + esc(label) + "</span>";
   }
 
-  var DEVICE_TYPE_LABEL = { EDGE: "Edge", PC: "PC", MOBILE: "移动端", UNKNOWN: "未上报" };
 
   function deviceTypeBadge(d) {
     var label = DEVICE_TYPE_LABEL[d.device_type] || d.device_type || "未上报";
@@ -212,19 +143,7 @@
 
   function can(actions) { return !!state.user && actions.indexOf(state.user.role) !== -1; }
 
-  function toast(title, message, kind) {
-    var root = $("#toast-root");
-    var el = document.createElement("div");
-    el.className = "toast " + (kind || "");
-    el.innerHTML = "<b>" + esc(title) + "</b><span>" + esc(message) + "</span>";
-    root.appendChild(el);
-    setTimeout(function () {
-      el.style.opacity = "0";
-      el.style.transform = "translateY(8px)";
-      el.style.transition = ".25s";
-      setTimeout(function () { el.remove(); }, 260);
-    }, 4200);
-  }
+  var toast = FJ_UTILS.toast;
 
   function showBanner(text) {
     var el = $("#banner");
@@ -897,11 +816,7 @@
 
   /* ---------------- 设备登记与绑定 ---------------- */
 
-  function escInput(value) {
-    return String(value === null || value === undefined ? "" : value).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
+  var escInput = FJ_UTILS.escInput;
 
   function loadDeviceRooms() {
     return api("/rooms?page_size=200").then(function (data) {
@@ -1632,16 +1547,7 @@
 
   /* ---------------- 告警规则 ---------------- */
 
-  function fmtSec(seconds) {
-    seconds = Number(seconds);
-    if (!isFinite(seconds)) return "—";
-    if (seconds <= 0) return "0 秒";
-    if (seconds < 60) return seconds + " 秒";
-    var minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return minutes + " 分钟";
-    var hours = Math.floor(minutes / 60);
-    return hours + " 小时" + (minutes % 60 ? " " + (minutes % 60) + " 分" : "");
-  }
+  var fmtSec = FJ_UTILS.fmtSec;
 
   function loadAlarmRules() {
     var status = $("#rule-status-filter").value;
@@ -1831,28 +1737,7 @@
 
   /* ---------------- 模型与 OTA ---------------- */
 
-  var MODEL_LIFECYCLE_LABEL = {
-    CANDIDATE: "候选", CANARY: "灰度", PRODUCTION: "生产", DEPRECATED: "已下线"
-  };
-  var MODEL_LIFECYCLE_CLASS = {
-    CANDIDATE: "gray", CANARY: "warn", PRODUCTION: "ok", DEPRECATED: "gray"
-  };
-  var DEPLOY_STATUS_CLASS = {
-    SUCCESS: "ok", ROLLED_BACK: "ok", FAILED: "bad", TIMEOUT: "bad",
-    PENDING: "gray", SENT: "warn", IN_PROGRESS: "warn"
-  };
-  var DEPLOY_KIND_LABEL = { DEPLOY: "发布", ROLLBACK: "回滚" };
-
-  function fmtBytes(bytes) {
-    var n = Number(bytes);
-    if (!isFinite(n) || n <= 0) return "—";
-    if (n < 1024) return n + " B";
-    var kb = n / 1024;
-    if (kb < 1024) return kb.toFixed(1) + " KB";
-    var mb = kb / 1024;
-    if (mb < 1024) return mb.toFixed(1) + " MB";
-    return (mb / 1024).toFixed(2) + " GB";
-  }
+  var fmtBytes = FJ_UTILS.fmtBytes;
 
   // metrics 是后端自由 map，平铺成键值对并按 3 位小数展示
   function metricsText(metrics) {
@@ -2333,27 +2218,6 @@
 
   /* ---------------- 通知中心 ---------------- */
 
-  var NOTIFY_TYPE_LABEL = {
-    ALARM_CREATED: "跌倒告警",
-    ALARM_ESCALATED: "告警升级",
-    DEVICE_OFFLINE: "设备离线",
-    APP_UPDATE: "App 更新"
-  };
-  var NOTIFY_TYPES = [
-    ["ALARM_CREATED", "跌倒告警"],
-    ["ALARM_ESCALATED", "告警升级"],
-    ["DEVICE_OFFLINE", "设备离线"],
-    ["APP_UPDATE", "App 更新"]
-  ];
-  var NOTIFY_LEVELS = [["CRITICAL", "危急"], ["WARNING", "预警"]];
-  var DELIVERY_LABEL = {
-    PENDING: "待发送", ACCEPTED: "已受理", DELIVERED: "已送达",
-    CLICKED: "已点击", FAILED: "发送失败", SKIPPED: "仅站内"
-  };
-  var DELIVERY_CLASS = {
-    PENDING: "gray", ACCEPTED: "info", DELIVERED: "ok",
-    CLICKED: "violet", FAILED: "bad", SKIPPED: "gray"
-  };
 
   function loadUnread() {
     if (!state.access) return;
@@ -2560,9 +2424,9 @@
 
   /* ---------------- 移动端 App 管理 ---------------- */
 
-  var APP_PLATFORM_LABEL = { ANDROID: "Android", IOS: "iOS" };
-  var APP_STATUS_LABEL = { PUBLISHED: "已发布", DRAFT: "待发布", WITHDRAWN: "已下线" };
-  var APP_STATUS_CLASS = { PUBLISHED: "ok", DRAFT: "gray", WITHDRAWN: "warn" };
+  // 移动端 App 发布状态：与历史实现一致，覆盖上面同名的开户申请状态表
+  APP_STATUS_LABEL = FJ_LABELS.APP_STATUS_LABEL;
+  APP_STATUS_CLASS = FJ_LABELS.APP_STATUS_CLASS;
 
   function appReleaseById(id) {
     return (state.appReleases || []).filter(function (r) { return r.app_release_id === id; })[0];
@@ -2892,19 +2756,6 @@
 
   /* ---------------- 页面切换 ---------------- */
 
-  var PAGE_META = {
-    overview: ["总览", "设备风险与告警态势"],
-    devices: ["设备", "设备在线状态、风险与命令下发"],
-    events: ["事件", "风险事件记录"],
-    alarms: ["告警", "告警处置时间线与状态机"],
-    audit: ["审计日志", "登录、处置、越权拒绝的完整留痕"],
-    family: ["家属开户", "生成邀请码、审批开户申请与发放激活码"],
-    users: ["用户管理", "本机构员工账号、角色与启停状态"],
-    orgs: ["组织与房间", "机构主数据与房间台账（住户档案的房间来源）"],
-    rules: ["告警规则", "触发条件、重复抑制与超时升级策略"],
-    models: ["模型", "模型注册、灰度发布、回滚与 OTA 进度"],
-    apps: ["移动端 App", "版本发布、强制更新与安装覆盖率"]
-  };
 
   function switchPage(page) {
     if (page === "audit" && !can(AUDIT_ROLES)) return;
