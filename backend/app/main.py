@@ -10,6 +10,7 @@ from .config import settings
 from .db import Base, SessionLocal, engine, ensure_legacy_columns
 from .errors import register_exception_handlers
 from .events_bus import bus
+from .mqtt_consumer import consumer as mqtt_consumer
 from .alarm_rules_service import escalation_loop
 from .history_service import history_cleanup_loop
 from .live_session import live_session_loop
@@ -57,6 +58,8 @@ async def lifespan(app: FastAPI):
     bus.bind_loop(asyncio.get_running_loop())
     # 多实例：启用 Redis Pub/Sub 跨实例广播（未配置时保持进程内模式）
     await bus.start_redis(settings.redis_url)
+    # MQTT 上行接入（未启用时继续使用 REST 摄入）
+    mqtt_consumer.start()
     # 超时升级扫描：本地无独立调度组件，用后台任务保证升级时效
     escalation_task = asyncio.create_task(escalation_loop())
     # 实时视频会话超时扫描
@@ -74,7 +77,8 @@ async def lifespan(app: FastAPI):
                 await task
             except asyncio.CancelledError:
                 pass
-        # 关闭 Redis 订阅与发布连接
+        # 先停 MQTT 上行，再关闭 Redis 连接
+        mqtt_consumer.stop()
         await bus.stop_redis()
 
 

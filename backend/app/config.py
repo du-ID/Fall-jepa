@@ -99,6 +99,18 @@ class Settings(BaseSettings):
     apns_base_url: str = "https://api.push.apple.com"
     apns_timeout_seconds: float = 5.0
 
+    # --- MQTT 上行接入（IoTDA / Mosquitto）---
+    # 未启用时保持 REST 摄入；启用后订阅 falljepa/v1/device/+/#
+    mqtt_enabled: bool = False
+    mqtt_host: str = "127.0.0.1"
+    mqtt_port: int = 1883
+    mqtt_username: str | None = None
+    mqtt_password: str | None = None
+    mqtt_client_id: str = "falljepa-cloud"
+    mqtt_topic_prefix: str = "falljepa/v1/device"
+    mqtt_tls: bool = False
+    mqtt_qos: int = 1
+
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )

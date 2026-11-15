@@ -280,3 +280,13 @@ docker compose ps
 - [ ] nginx 已使用变量 `proxy_pass` + Docker 内置 DNS（`127.0.0.11`），后端容器重建换 IP 后会自动恢复，不需要手动 reload
 - [ ] 验证：实例 A 摄入事件，连接实例 B 的 WebSocket 能收到 `ALARM_CREATED`；`/push/stats` 不出现同一条通知重复投递
 - [ ] Redis 故障时事件总线自动回退进程内广播并每 5 秒重连；派发锁降级为放行（宁可重复，不可静默失效），需监控 Redis 可用性
+---
+
+## 10. MQTT / IoTDA 接入（可选）
+
+- [ ] Broker：华为云 IoTDA（mqtts 8883）或自建 Mosquitto
+- [ ] 配置 `MQTT_ENABLED=true`、`MQTT_HOST/PORT/USERNAME/PASSWORD`、`MQTT_TLS`
+- [ ] 订阅 Topic：`falljepa/v1/device/+/#`；支持 heartbeat / status / telemetry / risk / event / command/result / ota/result
+- [ ] Topic 中的 device_id 必须与消息信封一致，不一致直接丢弃
+- [ ] 验证：MQTT 发布 heartbeat 后设备上线；发布 EVENT_CREATED 生成事件与告警
+- [ ] 当前下行命令 / OTA 仍走 REST 轮询；MQTT 下行发布尚未接入，后续可复用同一客户端

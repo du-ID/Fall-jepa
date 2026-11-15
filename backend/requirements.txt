@@ -19,3 +19,5 @@ alembic==1.20.1
 redis==8.1.0
 # FCM / APNs 的 JWT 签名（RS256 / ES256）
 cryptography==50.0.2
+# MQTT 上行接入（未启用时仍走 REST 摄入）
+paho-mqtt==2.2.0
