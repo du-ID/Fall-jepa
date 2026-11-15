@@ -15,3 +15,5 @@ pillow==11.3.0
 # psycopg[binary]>=3.2
 # 数据库迁移
 alembic==1.20.1
+# 多实例事件广播与派发锁（未配置 REDIS_URL 时保持单实例）
+redis==8.1.0

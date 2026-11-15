@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from . import models, push_provider
 from .config import settings
 from .db import SessionLocal
+from .distributed_lock import redis_lock
 
 logger = logging.getLogger(__name__)
 
@@ -407,6 +408,16 @@ def _materialize(db: Session, item: models.Notification, now: datetime) -> int:
 
 
 def _dispatch_once(limit: int = 20) -> int:
+    """多实例下用 Redis 锁保证同一轮只有一个实例投递。"""
+    with redis_lock(
+        "falljepa:notification-dispatch", settings.dispatch_lock_ttl_seconds
+    ) as acquired:
+        if not acquired:
+            return 0
+        return _dispatch_once_locked(limit)
+
+
+def _dispatch_once_locked(limit: int = 20) -> int:
     """扫描待发送通知并投递一次。返回本轮成功提交给服务商的投递条数。"""
     now = _now()
     sent = 0

@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./falljepa.db"
     # S0 预留：接真实 Redis 时启用
     redis_url: str | None = None
+    # 通知派发跨实例锁的 TTL，需覆盖一轮派发（默认 20 条 × 服务商超时）
+    dispatch_lock_ttl_seconds: int = 180
 
     # --- 认证 ---
     # 本地默认值仅供开发，生产必须通过环境变量注入强随机串

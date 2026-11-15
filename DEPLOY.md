@@ -67,6 +67,7 @@ python3 deploy/gen-secrets.py
 #   BOOTSTRAP_DEMO_USERS=true        # 首次启动建号用，收尾后改 false
 #   DEBUG=false
 #   PUSH_PROVIDER=huawei             # 真实推送：再填 HUAWEI_PUSH_APP_ID / HUAWEI_PUSH_APP_SECRET
+#   多实例：REDIS_URL=redis://<redis-host>:6379/0（事件广播 + 派发锁）
 #   检查 INGEST_AUTH_TOKEN 非空（公网必须鉴权）
 ```
 
@@ -256,3 +257,23 @@ docker compose up -d --build
 - [ ] `/api/v1/mock-push/` 公网被 nginx 拒绝（配置已内置）
 - [ ] 数据库与备份目录权限最小化
 - [ ] `.env`、`backend/.env.docker` 权限 600，且不在 Git 仓库中
+---
+
+## 9. 多实例部署（可选）
+
+单机单实例不需要本节；需要水平扩展时逐项确认：
+
+- [ ] 配置 `REDIS_URL`：事件总线通过 Redis Pub/Sub 跨实例广播，通知派发用 Redis 锁保证同一轮只有一个实例投递
+- [ ] 未配置 Redis 时：WebSocket 只能收到本实例产生的事件，通知派发会重复（服务商侧可能收到重复推送）
+- [ ] 数据库换成 PostgreSQL（SQLite 多实例写并发不可靠）；`DATABASE_URL=postgresql+psycopg://...`，并在镜像依赖中启用 `psycopg[binary]`
+- [ ] 移除或参数化 `container_name`（compose 不允许同名容器扩展）
+- [ ] 启动多个副本：
+
+```bash
+docker compose up -d --scale falljepa=2
+docker compose ps
+```
+
+- [ ] nginx 已使用变量 `proxy_pass` + Docker 内置 DNS（`127.0.0.11`），后端容器重建换 IP 后会自动恢复，不需要手动 reload
+- [ ] 验证：实例 A 摄入事件，连接实例 B 的 WebSocket 能收到 `ALARM_CREATED`；`/push/stats` 不出现同一条通知重复投递
+- [ ] Redis 故障时事件总线自动回退进程内广播并每 5 秒重连；派发锁降级为放行（宁可重复，不可静默失效），需监控 Redis 可用性

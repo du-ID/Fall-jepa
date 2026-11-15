@@ -8,8 +8,18 @@ services:
     # 本地覆盖配置，优先级高于 backend/.env.docker 中的同名项
     env_file:
       - backend/.env.local
+    depends_on:
+      - redis
     ports:
       - "127.0.0.1:18000:8000"
+
+  # 本地多实例验证：事件广播与通知派发锁
+  redis:
+    image: redis:7-alpine
+    container_name: falljepa-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16379:6379"
 
   # 容器内 Edge 供流：nginx 同域反代 /edge/，避免 https 页面加载 http 视频被拦截
   edge:

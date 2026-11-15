@@ -55,6 +55,8 @@ async def lifespan(app: FastAPI):
         db.close()
     # 摄入端点在线程池中执行，发布推送时需要切回主事件循环
     bus.bind_loop(asyncio.get_running_loop())
+    # 多实例：启用 Redis Pub/Sub 跨实例广播（未配置时保持进程内模式）
+    await bus.start_redis(settings.redis_url)
     # 超时升级扫描：本地无独立调度组件，用后台任务保证升级时效
     escalation_task = asyncio.create_task(escalation_loop())
     # 实时视频会话超时扫描
@@ -72,6 +74,8 @@ async def lifespan(app: FastAPI):
                 await task
             except asyncio.CancelledError:
                 pass
+        # 关闭 Redis 订阅与发布连接
+        await bus.stop_redis()
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
