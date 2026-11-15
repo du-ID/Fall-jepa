@@ -1,0 +1,15 @@
+# 版本与本机实测一致，保证 Docker 构建可复现且兼容 Python 3.12
+fastapi==0.162.2
+uvicorn[standard]==0.54.0
+sqlalchemy==2.1.8
+pydantic==2.14.3
+pydantic-settings==2.16.2
+PyJWT==2.15.1
+
+# 运行时实际依赖（此前漏记，容器/新机器部署必需）
+httpx==0.28.1
+PyYAML==6.0.3
+pillow==11.3.0
+
+# 切 PostgreSQL 时启用
+# psycopg[binary]>=3.2

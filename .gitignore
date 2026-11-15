@@ -1,0 +1,33 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# --- 密钥与本地配置（模板除外） ---
+.env
+.env.*
+!.env.example
+!.env.docker.example
+!.env.production.example
+backend/.env.docker
+backend/.env.local
+
+# --- 运行时数据 ---
+backend/falljepa.db
+backend/falljepa.db-wal
+backend/falljepa.db-shm
+backend/storage/
+simulator/live_recordings/
+
+# --- 工具与临时产物 ---
+.codeartsdoer/
+.screenshots/
+.merkle-snapshot.json
+
+# --- 系统 ---
+Thumbs.db
+Desktop.ini
+.DS_Store

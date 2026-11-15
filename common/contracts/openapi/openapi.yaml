@@ -1,0 +1,5308 @@
+openapi: 3.1.0
+
+info:
+  title: Fall-JEPA REST API
+  version: 1.0.0
+  description: |
+    Cloud 对 PC Manager / Mobile App 的 REST 接口契约。
+
+    统一约定：
+    - 前缀 /api/v1/
+    - 字段 snake_case，ID 为 UUID，时间为 UTC Unix 毫秒
+    - 风险值 risk 为 [0,1] 浮点，risk_level 单独表达
+    - 认证使用 Bearer JWT；所有资源访问均需通过角色 + 资源归属双重校验
+    - 成功响应统一 {success:true, data, trace_id}
+    - 失败响应统一 {success:false, error:{code,message}, trace_id}
+
+    权限矩阵与越权规则见 docs/permission_model.md。
+    枚举取值见 enums/enums.yaml，错误码见 errors/error_codes.yaml。
+
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: api.example.com
+
+tags:
+  - name: health
+    description: 服务健康与就绪探针
+  - name: auth
+    description: 认证与令牌
+  - name: devices
+    description: 设备管理与命令下发
+  - name: events
+    description: 风险事件查询
+  - name: alarms
+    description: 告警查询与人工处置
+  - name: alarm_rule
+    description: 告警规则与超时升级策略（按机构配置）
+  - name: models
+    description: 模型注册、发布与回滚
+  - name: app
+    description: 移动端 App 版本发布、强制更新与安装覆盖率
+  - name: videos
+    description: 事件录像与回放授权
+  - name: audit
+    description: 审计日志查询
+  - name: family
+    description: 家属开户（邀请码注册 / 申请审批激活）
+  - name: resident
+    description: 住户档案（事件、告警与照护关系的锚点）
+  - name: user
+    description: 用户管理（本机构员工账号、角色与启停）
+  - name: organization
+    description: 机构主数据（平台级边界，系统管理员维护）
+  - name: room
+    description: 房间主数据（机构内空间，机构管理员维护）
+  - name: notification
+    description: 通知中心与移动推送（Outbox 投递、送达回执、站内已读）
+  - name: push
+    description: 推送 Token 与 Mock 推送服务（本地回环模拟服务商）
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: 存活探针
+      security: []
+      responses:
+        '200':
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+
+  /ready:
+    get:
+      tags: [health]
+      summary: 就绪探针，反映必要依赖可用性
+      security: []
+      responses:
+        '200':
+          description: 依赖均可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyReport'
+        '503':
+          description: 存在不可用依赖
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyReport'
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: 登录获取令牌
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: 刷新令牌
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              additionalProperties: false
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: 刷新成功，旧 Refresh Token 立即失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: 退出并使当前令牌失效
+      responses:
+        '204':
+          description: 已退出
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/register-by-invite:
+    post:
+      tags: [auth, family]
+      summary: 家属凭邀请码自助注册
+      description: |
+        公开接口。邀请码由机构管理员为指定住户生成，一次性、带有效期，
+        服务端只保存 SHA-256 哈希。注册成功后自动写入照护关系并直接返回令牌。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterByInviteRequest'
+      responses:
+        '200':
+          description: 注册成功，角色固定为 FAMILY，数据范围由照护关系决定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          description: 邀请码无效、已被使用或已过期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 用户名已被占用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 密码不满足强度要求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/activate:
+    post:
+      tags: [auth, family]
+      summary: 家属用激活码完成建号
+      description: |
+        公开接口。仅 `APPROVED` 状态的申请可用；激活码一次性、默认 3 天有效，
+        使用后申请置为 `ACTIVATED` 并清除激活码哈希。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivateRequest'
+      responses:
+        '200':
+          description: 建号成功并直接返回令牌
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '401':
+          description: 激活码无效、已使用或已过期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 用户名已被占用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 密码不满足强度要求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /family/invitations:
+    post:
+      tags: [family]
+      summary: 生成家属邀请码
+      description: |
+        权限 `family.invite`：SYSTEM_ADMIN、ORGANIZATION_ADMIN。
+        明文邀请码只在本次响应返回，入库仅保存哈希。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvitationRequest'
+      responses:
+        '200':
+          description: 邀请码已生成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: 参数非法（如未指定组织、有效期越界）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /family-applications:
+    post:
+      tags: [family]
+      summary: 提交家属开户申请
+      description: 公开接口。审批前不创建用户，仅登记申请；同组织同手机号只能有一条待审申请。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFamilyApplicationRequest'
+      responses:
+        '200':
+          description: 申请已提交，状态为 PENDING
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyApplication'
+        '409':
+          description: 该手机号已有待审核申请
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags: [family]
+      summary: 查询家属开户申请
+      description: 权限 `family.review`：SYSTEM_ADMIN 全局、ORGANIZATION_ADMIN 仅本组织。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, ACTIVATED]
+      responses:
+        '200':
+          description: 申请分页结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, page_size]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FamilyApplication'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /family-applications/{application_id}/approve:
+    post:
+      tags: [family]
+      summary: 审批通过并发放激活码
+      description: |
+        仅 `PENDING` 可审批。通过时生成一次性激活码（明文仅本次返回），
+        申请置为 `APPROVED`，此时仍未创建用户。
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 审批通过
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivationTicket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /family-applications/{application_id}/reject:
+    post:
+      tags: [family]
+      summary: 驳回开户申请
+      description: 仅 `PENDING` 可驳回，驳回原因写入申请记录。
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: 已驳回
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyApplication'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /family/me/bindings:
+    get:
+      tags: [family]
+      summary: 查询当前账号的照护关系
+      description: 家属用于确认自己绑定了哪些住户；数据可见范围完全由该关系决定。
+      responses:
+        '200':
+          description: 照护关系列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CareRelationship'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /residents:
+    get:
+      tags: [resident]
+      summary: 住户档案列表（服务端按归属过滤）
+      description: |
+        权限 `resident.read`：DATA_READ_ROLES。
+        FAMILY 只能看到 care_relationships 中已绑定的住户，无绑定关系时返回空列表。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ResidentStatus'
+        - name: keyword
+          in: query
+          schema:
+            type: string
+          description: 按姓名模糊匹配
+      responses:
+        '200':
+          description: 住户分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResidentPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [resident]
+      summary: 新建住户档案
+      description: |
+        权限 `resident.write`：SYSTEM_ADMIN、ORGANIZATION_ADMIN。
+        机构管理员固定写入本组织；系统管理员必须显式指定 organization_id。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateResidentRequest'
+      responses:
+        '200':
+          description: 住户已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resident'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: 参数非法（如缺少组织、状态取值越界）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /residents/{resident_id}:
+    get:
+      tags: [resident]
+      summary: 住户档案详情
+      description: 跨组织或家属未绑定的住户统一返回 404，避免通过状态码探测。
+      parameters:
+        - $ref: '#/components/parameters/ResidentId'
+      responses:
+        '200':
+          description: 住户详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resident'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [resident]
+      summary: 更新住户档案（含停用）
+      description: |
+        权限 `resident.write`：SYSTEM_ADMIN、ORGANIZATION_ADMIN。
+        停用通过 status=INACTIVE 实现，不做物理删除，保留历史事件的追溯性。
+      parameters:
+        - $ref: '#/components/parameters/ResidentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateResidentRequest'
+      responses:
+        '200':
+          description: 更新后的住户档案
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resident'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: 无待更新字段或取值非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users:
+    get:
+      tags: [user]
+      summary: 用户列表（按机构范围过滤）
+      description: |
+        权限 `user.manage`：SYSTEM_ADMIN、ORGANIZATION_ADMIN。
+        机构管理员只能看到本组织账号，且看不到 SYSTEM_ADMIN。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: role
+          in: query
+          schema:
+            $ref: '#/components/schemas/UserRole'
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+        - name: keyword
+          in: query
+          schema:
+            type: string
+          description: 按账号或姓名模糊匹配
+      responses:
+        '200':
+          description: 用户分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [user]
+      summary: 新建员工账号
+      description: |
+        权限 `user.manage`：SYSTEM_ADMIN、ORGANIZATION_ADMIN。
+        机构管理员只能授予 ORGANIZATION_ADMIN / CARE_STAFF / VIEWER，且固定写入本组织。
+        FAMILY 账号必须走家属开户流程（邀请码或申请审批），确保同时建立照护关系。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '200':
+          description: 创建成功的账号
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 用户名已被占用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 角色非法或密码不合规
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/{user_id}:
+    patch:
+      tags: [user]
+      summary: 更新用户角色 / 启停
+      description: |
+        权限 `user.manage`。停用立即生效并撤销该用户全部 Refresh Token；
+        不允许停用或修改自己的角色（避免把最后一个管理员锁在门外）。
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: 更新后的用户
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 自我保护（停用或修改自己的角色）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 无待更新字段或取值非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /organizations:
+    get:
+      tags: [organization]
+      summary: 机构列表（平台级视角）
+      description: |
+        权限 `organization.manage`：仅 SYSTEM_ADMIN。
+        机构是用户、住户、设备与审计的共同边界，机构管理员不可跨机构浏览。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OrganizationStatus'
+        - name: keyword
+          in: query
+          schema:
+            type: string
+          description: 按机构编码或名称模糊匹配
+      responses:
+        '200':
+          description: 机构分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [organization]
+      summary: 新建机构
+      description: 编码入库前统一转大写，全局唯一；不支持物理删除，停用用 status=INACTIVE。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrganizationRequest'
+      responses:
+        '200':
+          description: 已创建的机构
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 机构编码已被占用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /organizations/{organization_id}:
+    get:
+      tags: [organization]
+      summary: 机构详情
+      description: 权限 SYSTEM_ADMIN、ORGANIZATION_ADMIN；机构管理员读取其他机构统一返回 404。
+      parameters:
+        - $ref: '#/components/parameters/OrganizationPathId'
+      responses:
+        '200':
+          description: 机构详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [organization]
+      summary: 更新机构（名称 / 启停）
+      description: 权限仅 SYSTEM_ADMIN；不支持修改编码，避免破坏既有引用。
+      parameters:
+        - $ref: '#/components/parameters/OrganizationPathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganizationRequest'
+      responses:
+        '200':
+          description: 更新后的机构
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: 无待更新字段或状态取值非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms:
+    get:
+      tags: [room]
+      summary: 房间列表（按机构范围过滤）
+      description: |
+        权限 `room.manage`：SYSTEM_ADMIN、ORGANIZATION_ADMIN。
+        机构管理员固定看本组织；系统管理员可用 organization_id 过滤。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/RoomStatus'
+        - name: keyword
+          in: query
+          schema:
+            type: string
+          description: 按房间名模糊匹配
+      responses:
+        '200':
+          description: 房间分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [room]
+      summary: 新建房间
+      description: |
+        权限 `room.manage`。同机构内房间名唯一，重名返回 409。
+        机构管理员固定写入本组织；系统管理员必须显式指定 organization_id。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoomRequest'
+      responses:
+        '200':
+          description: 已创建的房间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 指定机构不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 同机构房间重名
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 参数非法（如系统管理员缺少 organization_id）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{room_id}:
+    patch:
+      tags: [room]
+      summary: 更新房间（改名 / 楼层 / 启停）
+      description: |
+        权限 `room.manage`。停用不影响历史住户与事件的房间引用，不做物理删除。
+        跨机构房间统一返回 404。
+      parameters:
+        - $ref: '#/components/parameters/RoomPathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoomRequest'
+      responses:
+        '200':
+          description: 更新后的房间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 改名后与本机构其他房间重名
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 无待更新字段或取值非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /devices:
+    get:
+      tags: [devices]
+      summary: 设备列表（服务端按归属过滤）
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/RoomId'
+        - name: device_status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DeviceStatus'
+        - name: include_inactive
+          in: query
+          description: 是否包含已逻辑删除的设备，默认 false
+          schema:
+            type: boolean
+            default: false
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [name, last_seen_at, device_status]
+            default: last_seen_at
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: 设备分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [devices]
+      summary: 登记设备
+      description: |
+        权限 `device.manage`：SYSTEM_ADMIN、ORGANIZATION_ADMIN。
+        `device_id` 为物理设备号，全局唯一，重复登记返回 409。
+        机构管理员固定归属本组织；系统管理员需指定 organization_id，或通过 room_id 推导。
+        绑定房间时房间必须属于目标机构，否则 422。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDeviceRequest'
+      responses:
+        '200':
+          description: 已登记的设备
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 设备号已存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 缺少机构归属或房间不属于目标机构
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /devices/{device_id}:
+    get:
+      tags: [devices]
+      summary: 设备详情
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: 设备详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [devices]
+      summary: 更新设备（改名 / 改绑房间或机构）
+      description: |
+        权限 `device.manage`；跨机构设备统一返回 404。
+        只更新出现的字段，空对象返回 422；`room_id: null` 表示解绑房间。
+        机构管理员不可把设备改挂到其他机构。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDeviceRequest'
+      responses:
+        '200':
+          description: 更新后的设备
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: 无待更新字段或房间不属于目标机构
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [devices]
+      summary: 删除设备（逻辑删除）
+      description: |
+        权限 `device.manage`。设备不物理删除：置 `is_active=false` 并下线，
+        列表默认隐藏，历史事件 / 告警 / 命令仍可追溯；设备号不可再次登记。
+        跨机构、已删除或不存在统一返回 404。审计 `device.delete`。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: 已删除的设备（is_active 为 false）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /devices/{device_id}/risk-history:
+    get:
+      tags: [devices]
+      summary: 设备风险历史曲线
+      description: |
+        近 N 分钟的风险抽样历史（写入侧默认每 5 秒最多一条），读取侧按 bucket 取峰值降采样，
+        单次最多 300 点；样本过多时 `bucket_seconds` 自动放大并在响应中回显。
+        需设备读权限（除 FAMILY），跨机构或已删除设备统一 404。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+        - name: minutes
+          in: query
+          description: 回看窗口（分钟）
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1440
+            default: 60
+        - name: bucket_seconds
+          in: query
+          description: 期望的聚合粒度（秒），实际值可能因点数上限被放大
+          schema:
+            type: integer
+            minimum: 5
+            maximum: 3600
+            default: 60
+      responses:
+        '200':
+          description: 风险历史
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /devices/{device_id}/status-history:
+    get:
+      tags: [devices]
+      summary: 设备运行状态趋势
+      description: |
+        近 N 分钟遥测采样（fps / CPU / GPU / 内存 / 磁盘 / 队列深度），每个 bucket 取窗口内最后一条；
+        与风险历史相同的降采样与权限规则。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+        - name: minutes
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1440
+            default: 60
+        - name: bucket_seconds
+          in: query
+          schema:
+            type: integer
+            minimum: 5
+            maximum: 3600
+            default: 60
+      responses:
+        '200':
+          description: 运行状态趋势
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuntimeHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /devices/{device_id}/commands:
+    post:
+      tags: [devices]
+      summary: 下发设备命令
+      description: |
+        非幂等命令的重试必须复用同一 command_id。
+        设备离线时返回 DEVICE_OFFLINE，不排队等上线。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommandRequest'
+      responses:
+        '202':
+          description: 已受理，异步等待 COMMAND_RESULT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandTask'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 设备离线
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /events:
+    get:
+      tags: [events]
+      summary: 事件列表
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/RoomId'
+        - name: resident_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: device_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: risk_level
+          in: query
+          schema:
+            $ref: '#/components/schemas/RiskLevel'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: 事件分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /events/{event_id}:
+    get:
+      tags: [events]
+      summary: 事件详情
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: 事件详情，含风险曲线与操作时间线
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /alarm-rules:
+    get:
+      tags: [alarm_rule]
+      summary: 告警规则列表
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, INACTIVE]
+        - name: risk_level
+          in: query
+          schema:
+            type: string
+            enum: [WARNING, CRITICAL]
+        - name: keyword
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 规则分页结果（机构管理员仅本机构）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlarmRulePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [alarm_rule]
+      summary: 新建告警规则
+      description: |
+        事件等级达到 risk_level 且 risk >= min_risk 时创建告警；
+        同设备 cooldown_seconds 内重复触发只保留首条；
+        escalate_after_seconds 内未确认（NEW/ASSIGNED）则按 escalate_to_role 升级。
+        机构管理员只能在本机构创建，系统管理员需指定 organization_id。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlarmRuleCreateRequest'
+      responses:
+        '200':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlarmRule'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 本机构规则重名
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 参数校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /alarm-rules/{rule_id}:
+    get:
+      tags: [alarm_rule]
+      summary: 告警规则详情
+      parameters:
+        - name: rule_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 规则详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlarmRule'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [alarm_rule]
+      summary: 更新告警规则 / 启停 / 调整升级策略
+      description: 不提供物理删除；停用用 status=INACTIVE。escalate_after_seconds 传 null 表示不升级。
+      parameters:
+        - name: rule_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlarmRuleUpdateRequest'
+      responses:
+        '200':
+          description: 更新后的规则
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlarmRule'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 本机构规则重名
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 参数校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /alarms:
+    get:
+      tags: [alarms]
+      summary: 告警列表
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/OrganizationId'
+        - name: alarm_status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AlarmStatus'
+        - name: risk_level
+          in: query
+          schema:
+            $ref: '#/components/schemas/RiskLevel'
+        - name: device_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: 告警分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlarmPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /alarms/{alarm_id}:
+    get:
+      tags: [alarms]
+      summary: 告警详情
+      parameters:
+        - $ref: '#/components/parameters/AlarmId'
+      responses:
+        '200':
+          description: 告警详情，含完整处置时间线
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlarmDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /alarms/{alarm_id}/assign:
+    post:
+      tags: [alarms]
+      summary: 抢单 / 指派 / On My Way
+      description: |
+        NEW -> ASSIGNED。并发抢单时同一告警只能有一个有效处理人，
+        冲突返回 ALARM_ALREADY_CLAIMED，不得静默覆盖。
+        On My Way（赶往现场）与抢单同映射到 ASSIGNED，记录 handler_user_id。
+      parameters:
+        - $ref: '#/components/parameters/AlarmId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                assignee_user_id:
+                  type: string
+                  format: uuid
+                  description: 缺省为当前用户
+      responses:
+        '200':
+          description: 抢单成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alarm'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /alarms/{alarm_id}/acknowledge:
+    post:
+      tags: [alarms]
+      summary: 确认收到
+      description: ASSIGNED -> ACKNOWLEDGED。确认收到告警。
+      parameters:
+        - $ref: '#/components/parameters/AlarmId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 已确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alarm'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /alarms/{alarm_id}/in_progress:
+    post:
+      tags: [alarms]
+      summary: 开始现场处理
+      description: ACKNOWLEDGED -> IN_PROGRESS
+      parameters:
+        - $ref: '#/components/parameters/AlarmId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 已进入处理中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alarm'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /alarms/{alarm_id}/resolve:
+    post:
+      tags: [alarms]
+      summary: 关闭告警并提交处置结论
+      description: IN_PROGRESS -> RESOLVED。必须提供 result。
+      parameters:
+        - $ref: '#/components/parameters/AlarmId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveAlarmRequest'
+      responses:
+        '200':
+          description: 已关闭
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alarm'
+        '422':
+          description: 缺少处置结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /models:
+    get:
+      tags: [models]
+      summary: 模型列表
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: lifecycle
+          in: query
+          schema:
+            type: string
+            enum: [CANDIDATE, VALIDATED, CANARY, PRODUCTION, DEPRECATED]
+      responses:
+        '200':
+          description: 模型分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [models]
+      summary: 注册模型版本
+      description: |
+        权限 `model.register`：SYSTEM_ADMIN。新注册版本生命周期为 CANDIDATE，
+        由发布操作推进到 CANARY / PRODUCTION；同一版本号重复注册返回 409。
+        模型文件由 Edge 按 artifact_url 通过 HTTPS 拉取，云端只保存元数据与摘要。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterModelRequest'
+      responses:
+        '200':
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 模型版本已存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 参数非法（版本号、摘要、大小等）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /models/{model_id}/deploy:
+    post:
+      tags: [models]
+      summary: 发布模型到指定设备（支持灰度）
+      parameters:
+        - $ref: '#/components/parameters/ModelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeployModelRequest'
+      responses:
+        '202':
+          description: 发布任务已创建，具体进度经 WebSocket 推送
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Edge 版本不满足模型最低要求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /models/{model_id}/rollback:
+    post:
+      tags: [models]
+      summary: 回滚到上一版本
+      parameters:
+        - $ref: '#/components/parameters/ModelId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_ids]
+              properties:
+                device_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                reason:
+                  type: string
+                  maxLength: 256
+      responses:
+        '202':
+          description: 回滚任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /models/{model_id}/deployments:
+    get:
+      tags: [models]
+      summary: 模型的发布与回滚记录
+      description: 按创建时间倒序返回，进度随设备回执推进；超时任务查询时懒置 TIMEOUT。
+      parameters:
+        - $ref: '#/components/parameters/ModelId'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 发布记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /deployments/{deployment_id}:
+    get:
+      tags: [models]
+      summary: 发布任务详情（含逐设备进度）
+      parameters:
+        - name: deployment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 任务详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /devices/{device_id}/model-updates/pending:
+    get:
+      tags: [models, devices]
+      summary: 模拟设备通道：拉取待执行的模型更新
+      description: |
+        设备令牌认证。本地没有 MQTT 下行通道，Edge 轮询此端点获取 MODEL_UPDATE 意图
+        （与 asyncapi 的 MODEL_UPDATE 消息等价）；拉取后任务置 SENT，
+        Edge 完成下载/校验/切换后用 UPDATE_RESULT 回执推进状态。
+      security: []
+      parameters:
+        - name: device_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 待执行更新（无任务时 items 为空）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ModelUpdateTask'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /app-releases:
+    get:
+      tags: [app]
+      summary: 移动端 App 版本列表
+      parameters:
+        - name: platform
+          in: query
+          schema:
+            type: string
+            enum: [ANDROID, IOS]
+        - name: channel
+          in: query
+          schema:
+            type: string
+            enum: [STABLE, BETA]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, PUBLISHED, WITHDRAWN]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: 版本分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppReleasePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [app]
+      summary: 登记 App 版本（仅系统管理员，登记后为 DRAFT）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppReleaseRegisterRequest'
+      responses:
+        '201':
+          description: 已登记版本
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppRelease'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 平台 + 渠道 + 版本 + 构建号重复
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /app-releases/{app_release_id}/publish:
+    post:
+      tags: [app]
+      summary: 发布版本（同平台同渠道旧版本自动下线，支持灰度与强制更新）
+      parameters:
+        - name: app_release_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppReleasePublishRequest'
+      responses:
+        '200':
+          description: 已发布版本（含本次触达的待更新用户数）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/AppRelease'
+                          - type: object
+                            properties:
+                              notified_users:
+                                type: integer
+                                description: 本次发布新写入的站内通知条数（同版本重复发布为 0）
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /app-releases/{app_release_id}/remind:
+    post:
+      tags: [app]
+      summary: 提醒待更新用户（对仍停留在旧版本的安装再发一次站内通知，同一天去重）
+      parameters:
+        - name: app_release_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 提醒结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [target_users, notified_users]
+                        properties:
+                          target_users:
+                            type: integer
+                            description: 仍在使用旧版本的用户数
+                          notified_users:
+                            type: integer
+                            description: 本次实际新增的通知条数（当天重复点击为 0）
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 只有 PUBLISHED 状态可以提醒
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /app-releases/{app_release_id}/withdraw:
+    post:
+      tags: [app]
+      summary: 下线版本（不再对外提供更新，已安装用户不受影响）
+      parameters:
+        - name: app_release_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 已下线版本
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppRelease'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 只有 PUBLISHED 状态可以下线
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /app-updates/check:
+    get:
+      tags: [app]
+      summary: 客户端更新检查（公开接口，登录前也可检查）
+      description: |
+        灰度按 install_key 稳定分桶，未提供 install_key 时视为命中全量；
+        低于 min_supported_version 或版本开启强制更新时忽略灰度。
+        发布旧版本并开启强制更新会返回强制降级（FORCED_DOWNGRADE）。
+      security: []
+      parameters:
+        - name: platform
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [ANDROID, IOS]
+        - name: version
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        - name: build_number
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: channel
+          in: query
+          schema:
+            type: string
+            enum: [STABLE, BETA]
+            default: STABLE
+        - name: install_key
+          in: query
+          schema:
+            type: string
+            minLength: 4
+            maxLength: 64
+      responses:
+        '200':
+          description: 更新检查结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppUpdateCheck'
+
+  /app-installs:
+    get:
+      tags: [app]
+      summary: 安装明细（管理员）：按平台 / 渠道 / 版本或「待更新」筛选，含归属账号
+      parameters:
+        - name: platform
+          in: query
+          schema:
+            type: string
+            enum: [ANDROID, IOS]
+        - name: channel
+          in: query
+          schema:
+            type: string
+            enum: [STABLE, BETA]
+        - name: version
+          in: query
+          schema:
+            type: string
+        - name: outdated
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 安装明细分页
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppInstallPage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [app]
+      summary: 移动端上报安装版本（按 install_key upsert，返回是否有更新）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppInstallReportRequest'
+      responses:
+        '200':
+          description: 上报结果与更新提示
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppInstallReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /app-installs/stats:
+    get:
+      tags: [app]
+      summary: 安装覆盖率（管理员）：按平台 / 版本聚合，含待更新数量
+      responses:
+        '200':
+          description: 安装统计
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppInstallStats'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /app-installs/trend:
+    get:
+      tags: [app]
+      summary: 近 N 天版本上报趋势（按天聚合当日上报过的安装数）
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 7
+        - name: platform
+          in: query
+          schema:
+            type: string
+            enum: [ANDROID, IOS]
+      responses:
+        '200':
+          description: 趋势数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AppInstallTrend'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /events/{event_id}/video:
+    get:
+      tags: [videos]
+      summary: 查询事件录像元数据
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: 录像元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventVideo'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /events/{event_id}/playback-url:
+    post:
+      tags: [videos]
+      summary: 申请回放地址
+      description: |
+        签发前必须完成组织与照护权限校验。
+        返回的 URL 短时有效，过期后需重新申请（VIDEO_URL_EXPIRED）。
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: 预签名播放地址
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expires_at]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                  expires_at:
+                    type: integer
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 录像未上传完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /events/{event_id}/recordings/upload-url:
+    post:
+      tags: [videos]
+      summary: 申请录像上传授权（设备侧）
+      description: |
+        Edge 在事件录像生成后调用，返回短期可用的直传地址。
+        一个事件最多一段录像；已上传完成或已删除时返回 409，需先删除再重传。
+        本地实现返回 PUT 直传地址；接入 OBS 后替换为 OBS 预签名 URL，语义不变。
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_id]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+                  description: 必须与事件上报设备一致
+                content_type:
+                  type: string
+                  enum: [video/mp4, video/quicktime, video/webm]
+                  default: video/mp4
+                size_bytes:
+                  type: integer
+                  minimum: 1
+                duration_ms:
+                  type: integer
+                  minimum: 0
+      responses:
+        '200':
+          description: 上传授权
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recording_id, event_id, object_key, method, upload_url, expires_at]
+                properties:
+                  recording_id:
+                    type: string
+                    format: uuid
+                  event_id:
+                    type: string
+                    format: uuid
+                  object_key:
+                    type: string
+                  method:
+                    type: string
+                    const: PUT
+                  upload_url:
+                    type: string
+                    format: uri
+                  headers:
+                    type: object
+                    additionalProperties:
+                      type: string
+                  expires_at:
+                    type: integer
+        '403':
+          description: 设备身份与事件不匹配
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 录像已上传完成或已删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 声明大小超过上限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /recordings/{recording_id}/complete:
+    post:
+      tags: [videos]
+      summary: 录像上传完成回调（设备侧）
+      description: |
+        设备直传结束后调用。服务端校验文件已落盘、大小与摘要（可选），
+        通过后状态推进为 `UPLOADED`，此后才可申请播放地址。
+      parameters:
+        - name: recording_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_id]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+                size_bytes:
+                  type: integer
+                  minimum: 1
+                sha256:
+                  type: string
+                  minLength: 64
+                  maxLength: 64
+                duration_ms:
+                  type: integer
+                  minimum: 0
+      responses:
+        '200':
+          description: 完成回调后的录像元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventVideo'
+        '409':
+          description: 文件缺失、录像已删除或已上传
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 大小或摘要校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /storage/recordings/{recording_id}:
+    put:
+      tags: [videos]
+      summary: 录像直传（签名 URL）
+      description: |
+        对象存储语义：只认 `token` 中的签名、用途与有效期，不校验用户 JWT。
+        token 由「申请上传授权」返回，默认 15 分钟有效，过期返回 `VIDEO_URL_EXPIRED`。
+      parameters:
+        - name: recording_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: 已写入对象存储
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recording_id:
+                    type: string
+                  size_bytes:
+                    type: integer
+    get:
+      tags: [videos]
+      summary: 录像播放（签名 URL）
+      description: 只认短期签名播放地址，URL 过期或签名不匹配即拒绝。
+      parameters:
+        - name: recording_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 录像文件内容
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        '409':
+          description: 录像尚未上传完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /recordings/{recording_id}:
+    delete:
+      tags: [videos]
+      summary: 删除录像（软删除 + 删除对象）
+      description: |
+        权限 `video.delete`：SYSTEM_ADMIN 全局、ORGANIZATION_ADMIN 仅本组织。
+        元数据保留并置为 `DELETED`，对象文件立即删除；审计记录 `recording.delete`。
+      parameters:
+        - name: recording_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recording_id, status]
+                properties:
+                  recording_id:
+                    type: string
+                  status:
+                    type: string
+                    const: DELETED
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /devices/{device_id}/live-sessions:
+    post:
+      tags: [videos]
+      summary: 申请实时视频预览会话
+      description: |
+        权限 `video.live`：SYSTEM_ADMIN 全局、ORGANIZATION_ADMIN / CARE_STAFF 本组织、
+        FAMILY 仅已绑定住户所在房间的设备，VIEWER 当前无授权模型直接拒绝。
+        设备离线返回 409 `DEVICE_OFFLINE`。
+
+        同一设备共享一个会话：已有未结束会话时复用并加入当前用户为观看者，
+        画质参数以首个申请者写入会话的值为准（后续请求体被忽略），响应中
+        `viewer_count` 为当前同时观看人数，最后一名观看者离开时会话结束。
+
+        数据面分离：Cloud 只签发短期 HMAC token，视频流由 Edge 直供客户端；
+        `preview_url` 为 MJPEG（multipart/x-mixed-replace）地址，token 过期后返回
+        `VIDEO_URL_EXPIRED`，需重新申请。Edge 按 token 内的画质参数出图。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                width:
+                  type: integer
+                  enum: [640, 854, 1280]
+                height:
+                  type: integer
+                  enum: [360, 480, 720]
+                  description: 需与 width 组成 640x360 / 854x480 / 1280x720 之一，否则 422
+                fps:
+                  type: integer
+                  enum: [5, 8, 15]
+                quality:
+                  type: integer
+                  enum: [50, 70, 88]
+                  description: JPEG 质量预设（低/中/高）
+      responses:
+        '200':
+          description: 预览会话与短期供流地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSession'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 设备离线
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 画质预设不在白名单内
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags: [videos]
+      summary: 查询设备最近的预览记录
+      description: |
+        权限同 `POST`。用于设备详情展示「最近预览」与下载留存录像；
+        `recording_status=READY` 时按需签发新 token 生成 `recording_url`。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: 最近预览会话列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LiveSession'
+                  total:
+                    type: integer
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /live-sessions/{session_id}:
+    get:
+      tags: [videos]
+      summary: 查询实时视频会话
+      description: |
+        会话申请者、当前观看者或本组织管理员可查；读取时对过期会话懒置 `TIMEOUT`。
+        响应包含 `viewer_count`，以及录像留存完成后的 `recording_url`。
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 会话状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSession'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /live-sessions/{session_id}/leave:
+    post:
+      tags: [videos]
+      summary: 当前观看者离开会话
+      description: |
+        标记当前用户退出观看并停止计入 `viewer_count`；最后一名观看者离开时
+        会话置 `ENDED`，`end_reason=ALL_VIEWERS_LEFT`。多人观看时其余人不受影响。
+        审计 `video.live.leave`，结束时追加 `video.live.end`。
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 已退出观看
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSession'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /live-sessions/{session_id}/recording:
+    post:
+      tags: [videos]
+      summary: 回传录像留存结果（设备侧）
+      description: |
+        设备令牌鉴权（`X-Device-Token`）。Edge 在最后一名观看者离开、停止录制后
+        回传录像状态、文件大小与时长；请求体 `device_id` 需与会话设备一致。
+        状态只接受 `READY` / `FAILED`。
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_id, status]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum: [READY, FAILED]
+                size_bytes:
+                  type: [integer, 'null']
+                duration_ms:
+                  type: [integer, 'null']
+      responses:
+        '200':
+          description: 已记录录像信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: 录像状态取值不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /live-sessions/{session_id}/end:
+    post:
+      tags: [videos]
+      summary: 强制结束实时视频会话
+      description: |
+        申请者或管理员强制结束：所有观看者一并退出，会话置 `ENDED`，
+        `end_reason=USER_ENDED`。已结束/超时/失败时幂等返回当前状态。
+        审计 `video.live.end`。
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 会话已结束
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSession'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /devices/{device_id}/live-sessions/pending:
+    get:
+      tags: [videos]
+      summary: 拉取待接入的预览会话（设备侧）
+      description: |
+        设备令牌鉴权（`X-Device-Token`）。返回状态为 `REQUESTED` 且未过期的会话，
+        设备确认后调用 `/live-sessions/{session_id}/ack`。
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: 待接入会话列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LiveSession'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /live-sessions/{session_id}/ack:
+    post:
+      tags: [videos]
+      summary: 确认接入预览会话（设备侧）
+      description: |
+        设备令牌鉴权。请求体 device_id 必须与会话设备一致，否则 403
+        `DEVICE_IDENTITY_MISMATCH`；会话已超时/结束返回 409 `VIDEO_UNAVAILABLE`。
+        成功后会话置 `ACTIVE`，客户端即可凭 token 直连 Edge 拉流。
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [device_id]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: 会话已确认
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveSession'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 会话已结束或超时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /audit-logs:
+    get:
+      tags: [audit]
+      summary: 审计日志查询
+      description: |
+        权限 `audit.read`：SYSTEM_ADMIN 全局、ORGANIZATION_ADMIN 仅本组织，其余角色 403。
+        审计查询本身也会写入一条 audit.read 记录。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: result
+          in: query
+          schema:
+            type: string
+            enum: [SUCCESS, DENIED]
+        - name: actor_user_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: resource_type
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: 审计分页结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, page_size]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLog'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /push-tokens:
+    post:
+      tags: [push]
+      summary: 注册或刷新推送 Token（同一用户可多设备）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushTokenRequest'
+      responses:
+        '201':
+          description: Token 已绑定
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PushToken'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags: [push]
+      summary: 当前账号的推送 Token 列表
+      responses:
+        '200':
+          description: Token 列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items, total]
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/PushToken'
+                          total:
+                            type: integer
+  /push-tokens/{token_id}:
+    delete:
+      tags: [push]
+      summary: 解绑推送 Token（置 REVOKED）
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 已解绑
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PushToken'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /notification-preferences:
+    get:
+      tags: [notification]
+      summary: 当前账号的推送偏好与免打扰设置（未设置时返回空默认值）
+      responses:
+        '200':
+          description: 偏好设置
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/NotificationPreference'
+    put:
+      tags: [notification]
+      summary: 更新静音类型 / 静音等级 / 免打扰时段（只影响推送，站内通知保留）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferenceUpdate'
+      responses:
+        '200':
+          description: 更新后的偏好
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/NotificationPreference'
+
+  /notifications:
+    get:
+      tags: [notification]
+      summary: 当前账号的通知列表（含未读数）
+      parameters:
+        - name: status
+          in: query
+          description: 投递状态过滤
+          schema:
+            $ref: '#/components/schemas/DeliveryStatus'
+        - name: unread_only
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 通知分页结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items, total, unread, page, page_size]
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/Notification'
+                          total:
+                            type: integer
+                          unread:
+                            type: integer
+                          page:
+                            type: integer
+                          page_size:
+                            type: integer
+  /notifications/unread-count:
+    get:
+      tags: [notification]
+      summary: 未读通知数（控制台角标）
+      responses:
+        '200':
+          description: 未读数
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [unread]
+                        properties:
+                          unread:
+                            type: integer
+  /notifications/read-all:
+    post:
+      tags: [notification]
+      summary: 全部标记已读
+      responses:
+        '200':
+          description: 更新条数
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          updated:
+                            type: integer
+  /notifications/{notification_id}/read:
+    post:
+      tags: [notification]
+      summary: 标记单条已读
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 通知详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Notification'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /notifications/{notification_id}/click:
+    post:
+      tags: [notification]
+      summary: 点击通知（置 CLICKED 并标记已读）
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 通知详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Notification'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /notifications/{notification_id}/resend:
+    post:
+      tags: [notification]
+      summary: 重发通知（仅管理员，清空旧投递行后按当前设备重新扇出）
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 通知已回到 PENDING
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Notification'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /push/receipts:
+    post:
+      tags: [push]
+      summary: 推送服务商回执回调（共享密钥，幂等且不倒退状态）
+      security: []
+      parameters:
+        - name: X-Push-Secret
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushReceipt'
+      responses:
+        '200':
+          description: 通知最新状态
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Notification'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /push/stats:
+    get:
+      tags: [push]
+      summary: 推送运维视图（管理员）：按状态 / 类型计数、失败率与在线设备数
+      responses:
+        '200':
+          description: 统计结果（按调用者组织范围收敛）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PushStats'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /mock-push/send:
+    post:
+      tags: [push]
+      summary: Mock 推送服务：受理推送并延迟回调送达（仅本地联调）
+      security: []
+      parameters:
+        - name: X-Push-Secret
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, title]
+              properties:
+                token:
+                  type: string
+                title:
+                  type: string
+                body:
+                  type: string
+                data:
+                  type: object
+                  additionalProperties: true
+      responses:
+        '200':
+          description: 服务商已接受
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message_id, accepted]
+                properties:
+                  message_id:
+                    type: string
+                  accepted:
+                    type: boolean
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: page_size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 20
+    OrganizationId:
+      name: organization_id
+      in: query
+      schema:
+        type: string
+        format: uuid
+      description: 服务端会与当前用户授权范围求交集，越权取值不生效
+    RoomId:
+      name: room_id
+      in: query
+      schema:
+        type: string
+        format: uuid
+    From:
+      name: from
+      in: query
+      schema:
+        type: integer
+      description: 起始时间，UTC 毫秒（含）
+    To:
+      name: to
+      in: query
+      schema:
+        type: integer
+      description: 结束时间，UTC 毫秒（含）
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    EventId:
+      name: event_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AlarmId:
+      name: alarm_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ModelId:
+      name: model_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ResidentId:
+      name: resident_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    OrganizationPathId:
+      name: organization_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RoomPathId:
+      name: room_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+      description: 客户端生成，重复提交同一 key 返回首次结果
+
+  responses:
+    Unauthorized:
+      description: 未认证或令牌失效
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 角色不允许或资源不在授权范围内
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 资源不存在或不可见（跨组织统一返回 404，避免探测）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: 状态冲突或并发冲突
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [success, error, trace_id]
+      additionalProperties: false
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+        trace_id:
+          type: string
+          format: uuid
+
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          examples: [DEVICE_NOT_FOUND]
+        message:
+          type: string
+
+    ApiSuccess:
+      type: object
+      description: |
+        统一成功信封 `{success:true, data, trace_id}`。
+        具体接口用 `allOf` 组合本 schema 并覆盖 `data`，
+        因此这里不设 `additionalProperties: false`。
+      required: [success, data, trace_id]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data: {}
+        trace_id:
+          type: [string, 'null']
+          description: 请求链路 ID，便于与日志对齐
+
+    SuccessEnvelope:
+      type: object
+      required: [success, data, trace_id]
+      additionalProperties: false
+      properties:
+        success:
+          type: boolean
+          const: true
+        data: {}
+        trace_id:
+          type: string
+          format: uuid
+
+    ReadyReport:
+      type: object
+      required: [status, dependencies]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        dependencies:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [UP, DOWN]
+          properties:
+            database: {}
+            redis: {}
+            mqtt: {}
+            object_storage: {}
+            push: {}
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+
+    TokenPair:
+      type: object
+      required: [access_token, refresh_token, expires_in, user]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Access Token 有效期，秒
+        user:
+          $ref: '#/components/schemas/UserSummary'
+
+    UserSummary:
+      type: object
+      required: [user_id, display_name, role]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        organization_id:
+          type: string
+          format: uuid
+
+    RiskLevel:
+      type: string
+      enum: [SAFE, WARNING, CRITICAL]
+
+    DeviceStatus:
+      type: string
+      enum: [ONLINE, OFFLINE, DEGRADED, ERROR]
+
+    AlarmStatus:
+      type: string
+      enum: [NEW, ASSIGNED, ACKNOWLEDGED, IN_PROGRESS, RESOLVED]
+
+    EventResult:
+      type: string
+      enum: [CONFIRMED_FALL, FALSE_ALARM, NEAR_FALL, NO_PERSON, DEVICE_ERROR, UNKNOWN]
+
+    UserRole:
+      type: string
+      enum: [SYSTEM_ADMIN, ORGANIZATION_ADMIN, CARE_STAFF, FAMILY, VIEWER]
+
+    Device:
+      type: object
+      required: [device_id, name, device_status, organization_id]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        device_status:
+          $ref: '#/components/schemas/DeviceStatus'
+        is_active:
+          type: boolean
+          default: true
+          description: 是否有效；false 表示已逻辑删除，列表默认不返回
+        organization_id:
+          type: string
+          format: uuid
+        organization_name:
+          type: [string, 'null']
+          description: 机构名快照，仅用于展示
+        room_id:
+          type: string
+          format: uuid
+        room_name:
+          type: [string, 'null']
+          description: 房间名快照，仅用于展示；房间删除或未绑定时为空
+        agent_version:
+          type: string
+        model_version:
+          type: string
+        device_type:
+          type: string
+          enum: [EDGE, PC, MOBILE, UNKNOWN]
+          description: 接入端运行形态，由设备心跳上报；未上报前为 UNKNOWN
+        platform:
+          type: [string, 'null']
+          description: 操作系统或芯片平台，如 LINUX / WINDOWS / ANDROID
+        fps:
+          type: number
+        cpu_percent:
+          type: number
+          description: 最近一次遥测的 CPU 使用率；未上报遥测时为 null
+        gpu_percent:
+          type: number
+          description: 最近一次遥测的 GPU 使用率
+        memory_percent:
+          type: number
+          description: 最近一次遥测的内存使用率
+        disk_free_mb:
+          type: integer
+          description: 最近一次遥测的磁盘剩余空间（MB）
+        queue_depth:
+          type: integer
+          description: 最近一次遥测的推理队列深度
+        runtime_at:
+          type: integer
+          description: 最近一次遥测的云端接收时间（毫秒）
+        last_seen_at:
+          type: integer
+        cameras:
+          type: array
+          items:
+            type: object
+            properties:
+              camera_id:
+                type: string
+                format: uuid
+              name:
+                type: string
+
+    DevicePage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+        total:
+          type: integer
+          description: 已按授权范围过滤后的总数
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    RiskHistoryPoint:
+      type: object
+      required: [at, risk]
+      properties:
+        at:
+          type: integer
+          description: 设备推理时间（毫秒）
+        risk:
+          type: number
+          description: 该聚合窗口内的风险峰值
+        risk_level:
+          type: string
+          description: 峰值对应的风险等级
+
+    RiskHistory:
+      type: object
+      required: [device_id, from, to, bucket_seconds, items]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        from:
+          type: integer
+          description: 窗口起点（毫秒）
+        to:
+          type: integer
+          description: 窗口终点（毫秒）
+        bucket_seconds:
+          type: integer
+          description: 实际聚合粒度（秒），样本过多时大于请求值
+        sample_count:
+          type: integer
+          description: 窗口内原始抽样条数
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskHistoryPoint'
+
+    RuntimeSample:
+      type: object
+      required: [at]
+      properties:
+        at:
+          type: integer
+          description: 遥测接收时间（毫秒）
+        fps:
+          type: number
+        cpu_percent:
+          type: number
+        gpu_percent:
+          type: number
+        memory_percent:
+          type: number
+        disk_free_mb:
+          type: integer
+        queue_depth:
+          type: integer
+
+    RuntimeHistory:
+      type: object
+      required: [device_id, from, to, bucket_seconds, items]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        from:
+          type: integer
+        to:
+          type: integer
+        bucket_seconds:
+          type: integer
+        sample_count:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuntimeSample'
+
+    CreateDeviceRequest:
+      type: object
+      required: [device_id]
+      additionalProperties: false
+      properties:
+        device_id:
+          type: string
+          format: uuid
+          description: 物理设备号（UUID），全局唯一，与摄入信封 device_id 一致
+        name:
+          type: string
+          maxLength: 128
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+          description: 仅系统管理员需要；机构管理员固定写入本组织
+        room_id:
+          type: [string, 'null']
+          format: uuid
+          description: 绑定的房间，必须属于目标机构
+        device_type:
+          type: string
+          enum: [EDGE, PC, MOBILE]
+          default: EDGE
+          description: 登记时声明的接入端形态；设备心跳上报后会以心跳为准
+        platform:
+          type: [string, 'null']
+          maxLength: 32
+          description: 操作系统或芯片平台，如 LINUX / WINDOWS / ANDROID
+
+    UpdateDeviceRequest:
+      type: object
+      description: 只更新出现的字段；至少一个字段，空对象返回 422。room_id 显式置 null 表示解绑。
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+          description: 仅系统管理员可修改；机构管理员固定本组织
+        room_id:
+          type: [string, 'null']
+          format: uuid
+
+    CreateCommandRequest:
+      type: object
+      required: [command_type]
+      additionalProperties: false
+      properties:
+        command_type:
+          type: string
+          enum: [UPDATE_CONFIG, RESTART_INFERENCE, PING]
+        parameters:
+          type: object
+          additionalProperties: true
+        command_id:
+          type: string
+          format: uuid
+          description: 客户端可预生成，重试复用
+
+    CommandTask:
+      type: object
+      required: [command_id, status]
+      properties:
+        command_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, SENT, IN_PROGRESS, SUCCESS, FAILED, TIMEOUT]
+        issued_at:
+          type: integer
+
+    Event:
+      type: object
+      required: [event_id, device_id, camera_id, risk, risk_level, created_at]
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        camera_id:
+          type: string
+          format: uuid
+        resident_id:
+          type: string
+          format: uuid
+        room_id:
+          type: string
+          format: uuid
+        room_name:
+          type: [string, 'null']
+          description: 房间名快照，仅用于展示；事件未关联房间时为空
+        risk:
+          type: number
+          minimum: 0
+          maximum: 1
+        risk_level:
+          $ref: '#/components/schemas/RiskLevel'
+        model_version:
+          type: string
+        created_at:
+          type: integer
+          description: 事件发生时间
+        received_at:
+          type: integer
+          description: 云端接收时间，与 created_at 分开保存
+
+    EventDetail:
+      allOf:
+        - $ref: '#/components/schemas/Event'
+        - type: object
+          properties:
+            risk_curve:
+              type: array
+              items:
+                type: object
+                properties:
+                  at:
+                    type: integer
+                  risk:
+                    type: number
+            timeline:
+              type: array
+              items:
+                $ref: '#/components/schemas/TimelineEntry'
+            video:
+              $ref: '#/components/schemas/EventVideo'
+
+    EventPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    AlarmRule:
+      type: object
+      required: [rule_id, organization_id, name, risk_level, min_risk, cooldown_seconds, escalate_to_role, status]
+      properties:
+        rule_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        organization_name:
+          type: string
+          description: 列表返回的机构名快照
+        name:
+          type: string
+          maxLength: 64
+        risk_level:
+          type: string
+          enum: [WARNING, CRITICAL]
+          description: 触发等级下限；CRITICAL 规则只匹配 CRITICAL 事件
+        min_risk:
+          type: number
+          minimum: 0
+          maximum: 1
+        cooldown_seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: 同设备冷却窗口，窗口内重复触发只保留首条告警
+        escalate_after_seconds:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 86400
+          description: 未确认升级时限；null 表示不升级
+        escalate_to_role:
+          type: string
+          enum: [ORGANIZATION_ADMIN, SYSTEM_ADMIN]
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+
+    AlarmRuleCreateRequest:
+      type: object
+      required: [name, risk_level]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        organization_id:
+          type: string
+          format: uuid
+          description: 系统管理员必填；机构管理员忽略并固定为本机构
+        risk_level:
+          type: string
+          enum: [WARNING, CRITICAL]
+        min_risk:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0
+        cooldown_seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          default: 300
+        escalate_after_seconds:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 86400
+          default: 120
+        escalate_to_role:
+          type: string
+          enum: [ORGANIZATION_ADMIN, SYSTEM_ADMIN]
+          default: ORGANIZATION_ADMIN
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+          default: ACTIVE
+
+    AlarmRuleUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        risk_level:
+          type: string
+          enum: [WARNING, CRITICAL]
+        min_risk:
+          type: number
+          minimum: 0
+          maximum: 1
+        cooldown_seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+        escalate_after_seconds:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 86400
+        escalate_to_role:
+          type: string
+          enum: [ORGANIZATION_ADMIN, SYSTEM_ADMIN]
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+
+    AlarmRulePage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlarmRule'
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    Alarm:
+      type: object
+      required: [alarm_id, event_id, alarm_status, risk_level, created_at]
+      properties:
+        alarm_id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+          format: uuid
+        alarm_status:
+          $ref: '#/components/schemas/AlarmStatus'
+        risk_level:
+          $ref: '#/components/schemas/RiskLevel'
+        risk:
+          type: number
+        resident_id:
+          type: string
+          format: uuid
+        room_id:
+          type: string
+          format: uuid
+        room_name:
+          type: [string, 'null']
+          description: 房间名快照，仅用于展示；事件未关联房间时为空
+        assignee_user_id:
+          type: string
+          format: uuid
+        escalation_level:
+          type: integer
+          minimum: 0
+          default: 0
+          description: 超时升级次数；P0 每个告警最多升级一级
+        escalated_at:
+          type: [integer, 'null']
+          description: 最近一次升级时间（UTC 毫秒）；未升级为空
+        created_at:
+          type: integer
+        acknowledged_at:
+          type: integer
+        resolved_at:
+          type: integer
+
+    AlarmDetail:
+      allOf:
+        - $ref: '#/components/schemas/Alarm'
+        - type: object
+          properties:
+            result:
+              $ref: '#/components/schemas/EventResult'
+            notes:
+              type: string
+              maxLength: 1024
+            response_ms:
+              type: [integer, 'null']
+              description: 响应耗时（创建 -> 确认收到，毫秒）；未确认时为空
+            handle_ms:
+              type: [integer, 'null']
+              description: 处理耗时（确认 -> 关闭，毫秒）；未关闭时为空
+            actions:
+              type: array
+              items:
+                $ref: '#/components/schemas/TimelineEntry'
+
+    AlarmPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alarm'
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    ResolveAlarmRequest:
+      type: object
+      required: [result]
+      additionalProperties: false
+      properties:
+        result:
+          $ref: '#/components/schemas/EventResult'
+        notes:
+          type: string
+          maxLength: 1024
+
+    TimelineEntry:
+      type: object
+      required: [action, occurred_at]
+      properties:
+        action:
+          type: string
+        actor_user_id:
+          type: string
+          format: uuid
+        occurred_at:
+          type: integer
+        detail:
+          type: string
+
+    AppRelease:
+      type: object
+      required: [app_release_id, platform, channel, version, build_number, status, rollout_percent, created_at]
+      properties:
+        app_release_id:
+          type: string
+          format: uuid
+        platform:
+          type: string
+          enum: [ANDROID, IOS]
+        channel:
+          type: string
+          enum: [STABLE, BETA]
+        version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        build_number:
+          type: integer
+        artifact_url:
+          type: string
+          format: uri
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+        release_notes:
+          type: [string, 'null']
+        force_update:
+          type: boolean
+        min_supported_version:
+          type: [string, 'null']
+        min_os_version:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, WITHDRAWN]
+        rollout_percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        published_at:
+          type: [integer, 'null']
+          description: UTC 毫秒；未发布为空
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_at:
+          type: integer
+          description: UTC 毫秒
+
+    AppReleasePage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AppRelease'
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    AppReleaseRegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [platform, version, artifact_url, sha256, size_bytes]
+      properties:
+        platform:
+          type: string
+          enum: [ANDROID, IOS]
+        channel:
+          type: string
+          enum: [STABLE, BETA]
+          default: STABLE
+        version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        build_number:
+          type: integer
+          minimum: 1
+          default: 1
+        artifact_url:
+          type: string
+          minLength: 1
+          maxLength: 512
+        sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        size_bytes:
+          type: integer
+          minimum: 1
+        release_notes:
+          type: [string, 'null']
+          maxLength: 1024
+        force_update:
+          type: boolean
+          default: false
+        min_supported_version:
+          type: [string, 'null']
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        min_os_version:
+          type: [string, 'null']
+          maxLength: 32
+
+    AppReleasePublishRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        rollout_percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          default: 100
+        force_update:
+          type: [boolean, 'null']
+          description: 不传沿用登记值；显式 null 表示不改
+        min_supported_version:
+          type: [string, 'null']
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+          description: 传 null 或省略表示清空最低支持版本
+
+    AppUpdateCheck:
+      type: object
+      required: [platform, channel, current_version, update_available, force, reason]
+      properties:
+        platform:
+          type: string
+          enum: [ANDROID, IOS]
+        channel:
+          type: string
+          enum: [STABLE, BETA]
+        current_version:
+          type: string
+        current_build_number:
+          type: integer
+        update_available:
+          type: boolean
+        force:
+          type: boolean
+        reason:
+          type: string
+          enum: [NEW_VERSION, FORCE_UPDATE, BELOW_MIN_SUPPORTED, FORCED_DOWNGRADE, ROLLOUT_HOLD, UP_TO_DATE, NO_RELEASE]
+        rollout_percent:
+          type: integer
+        latest:
+          oneOf:
+            - $ref: '#/components/schemas/AppRelease'
+            - type: 'null'
+
+    AppInstall:
+      type: object
+      required: [install_id, install_key, platform, channel, app_version, build_number]
+      properties:
+        install_id:
+          type: string
+          format: uuid
+        install_key:
+          type: string
+        user_id:
+          type: [string, 'null']
+          format: uuid
+        username:
+          type: [string, 'null']
+        display_name:
+          type: [string, 'null']
+        platform:
+          type: string
+          enum: [ANDROID, IOS]
+        channel:
+          type: string
+          enum: [STABLE, BETA]
+        app_version:
+          type: string
+        build_number:
+          type: integer
+        os_version:
+          type: [string, 'null']
+        device_model:
+          type: [string, 'null']
+        first_seen_at:
+          type: integer
+        last_seen_at:
+          type: integer
+
+    AppInstallPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AppInstall'
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    AppInstallTrend:
+      type: object
+      required: [days, total_devices, generated_at]
+      properties:
+        days:
+          type: array
+          items:
+            type: object
+            required: [date, devices, versions]
+            properties:
+              date:
+                type: string
+                description: 本地日期 YYYY-MM-DD
+              devices:
+                type: integer
+              versions:
+                type: array
+                items:
+                  type: object
+                  required: [platform, channel, version, build_number, devices]
+                  properties:
+                    platform:
+                      type: string
+                    channel:
+                      type: string
+                    version:
+                      type: string
+                    build_number:
+                      type: integer
+                    devices:
+                      type: integer
+        total_devices:
+          type: integer
+        generated_at:
+          type: integer
+
+    AppInstallReportRequest:
+      type: object
+      additionalProperties: false
+      required: [install_key, platform, app_version]
+      properties:
+        install_key:
+          type: string
+          minLength: 4
+          maxLength: 64
+        platform:
+          type: string
+          enum: [ANDROID, IOS]
+        channel:
+          type: string
+          enum: [STABLE, BETA]
+          default: STABLE
+        app_version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        build_number:
+          type: integer
+          minimum: 0
+          default: 0
+        os_version:
+          type: [string, 'null']
+          maxLength: 32
+        device_model:
+          type: [string, 'null']
+          maxLength: 64
+
+    AppInstallReport:
+      type: object
+      required: [install, update_available, force, reason]
+      properties:
+        install:
+          $ref: '#/components/schemas/AppInstall'
+        update_available:
+          type: boolean
+        force:
+          type: boolean
+        reason:
+          type: string
+          enum: [NEW_VERSION, FORCE_UPDATE, BELOW_MIN_SUPPORTED, FORCED_DOWNGRADE, ROLLOUT_HOLD, UP_TO_DATE, NO_RELEASE]
+        latest_version:
+          type: [string, 'null']
+
+    AppInstallStats:
+      type: object
+      required: [total_installs, active_7d, by_platform, versions, latest, outdated_installs, generated_at]
+      properties:
+        total_installs:
+          type: integer
+        active_7d:
+          type: integer
+        by_platform:
+          type: object
+          additionalProperties:
+            type: integer
+        versions:
+          type: array
+          items:
+            type: object
+            required: [platform, channel, version, build_number, installs, share, is_latest]
+            properties:
+              platform:
+                type: string
+              channel:
+                type: string
+              version:
+                type: string
+              build_number:
+                type: integer
+              installs:
+                type: integer
+              share:
+                type: number
+              is_latest:
+                type: boolean
+        latest:
+          type: array
+          items:
+            type: object
+            required: [platform, channel, version, build_number]
+            properties:
+              platform:
+                type: string
+              channel:
+                type: string
+              version:
+                type: string
+              build_number:
+                type: integer
+              force_update:
+                type: boolean
+              rollout_percent:
+                type: integer
+              published_at:
+                type: [integer, 'null']
+        outdated_installs:
+          type: integer
+        generated_at:
+          type: integer
+
+    Model:
+      type: object
+      required: [model_id, model_version, lifecycle]
+      properties:
+        model_id:
+          type: string
+          format: uuid
+        model_version:
+          type: string
+        lifecycle:
+          type: string
+          enum: [CANDIDATE, VALIDATED, CANARY, PRODUCTION, DEPRECATED]
+        artifact_url:
+          type: string
+          format: uri
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+        min_edge_version:
+          type: string
+        dataset_version:
+          type: string
+        metrics:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: integer
+
+    ModelPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Model'
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    DeployModelRequest:
+      type: object
+      required: [device_ids]
+      additionalProperties: false
+      properties:
+        device_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        canary_percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: 灰度比例，100 表示全量
+
+    Deployment:
+      type: object
+      required: [deployment_id, model_id, status, created_at]
+      properties:
+        deployment_id:
+          type: string
+          format: uuid
+        model_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, SENT, IN_PROGRESS, SUCCESS, FAILED, TIMEOUT, ROLLED_BACK]
+        target_device_count:
+          type: integer
+        succeeded_device_count:
+          type: integer
+        failed_device_count:
+          type: integer
+        model_version:
+          type: string
+        kind:
+          type: string
+          enum: [DEPLOY, ROLLBACK]
+          description: DEPLOY 为发布，ROLLBACK 为回滚任务
+        canary_percent:
+          type: integer
+        pending_device_count:
+          type: integer
+        sent_device_count:
+          type: integer
+        timeout_at:
+          type: integer
+          description: 任务超时时间（UTC 毫秒），超时未回执的任务查询时懒置 TIMEOUT
+        updated_at:
+          type: integer
+        created_at:
+          type: integer
+
+    DeploymentTarget:
+      type: object
+      required: [device_id, status]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        device_name:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, SENT, SUCCESS, FAILED, TIMEOUT]
+        from_version:
+          type: string
+          description: 升级前模型版本
+        error_code:
+          type: string
+        message:
+          type: string
+        updated_at:
+          type: integer
+
+    DeploymentDetail:
+      allOf:
+        - $ref: '#/components/schemas/Deployment'
+        - type: object
+          properties:
+            reason:
+              type: string
+            targets:
+              type: array
+              items:
+                $ref: '#/components/schemas/DeploymentTarget'
+
+    DeploymentPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Deployment'
+        total:
+          type: integer
+
+    RegisterModelRequest:
+      type: object
+      required: [model_version, artifact_url, sha256, size_bytes]
+      additionalProperties: false
+      properties:
+        model_version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        artifact_url:
+          type: string
+          description: Edge 通过 HTTPS 拉取模型包的地址（本地可填任意可达地址）
+        sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        size_bytes:
+          type: integer
+          minimum: 1
+        min_edge_version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        dataset_version:
+          type: string
+        metrics:
+          type: object
+          additionalProperties: true
+
+    ModelUpdateTask:
+      type: object
+      required: [deployment_id, model_id, model_version, artifact_url, sha256, size_bytes]
+      properties:
+        deployment_id:
+          type: string
+          format: uuid
+        model_id:
+          type: string
+          format: uuid
+        model_version:
+          type: string
+        artifact_url:
+          type: string
+        sha256:
+          type: string
+        size_bytes:
+          type: integer
+        min_edge_version:
+          type: string
+        from_version:
+          type: string
+        expires_at:
+          type: integer
+
+    EventVideo:
+      type: object
+      required: [event_id, status]
+      properties:
+        recording_id:
+          type: string
+          format: uuid
+          description: 录像唯一标识；一个事件最多一段录像
+        event_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+          description: 上报设备，上传授权与完成回调必须来自该设备
+        status:
+          type: string
+          enum: [PENDING_UPLOAD, UPLOADED, FAILED, DELETED]
+        object_key:
+          type: string
+          description: 对象存储 key，仅云端使用，客户端不应依赖其格式
+        content_type:
+          type: string
+          description: 录像 MIME 类型（video/mp4、video/quicktime、video/webm）
+        size_bytes:
+          type: integer
+        duration_ms:
+          type: integer
+        sha256:
+          type: string
+        created_at:
+          type: integer
+          description: 录像登记时间
+        uploaded_at:
+          type: integer
+
+    LiveSession:
+      type: object
+      description: |
+        实时视频会话。云端只负责鉴权与状态机，视频数据面由 Edge 直供客户端。
+        preview_url 为 MJPEG 流地址，仅在创建会话的响应中返回。
+
+        同一设备多人共享一个会话与一路流：`width/height/fps/jpeg_quality` 为会话级
+        画质参数（以首位申请者为准），`viewer_count` 为当前同时观看人数；
+        Edge 供流期间同步录制 MJPEG，停止后回传 `recording_*` 字段。
+        录像下载：`recording_url` 指向 Edge 的 `/live-recordings/{session_id}.mjpg`，
+        仅 `recording_status=READY` 时返回，token 过期后需重新获取。
+      required: [session_id, device_id, status, created_at, expires_at]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+        requester_user_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [REQUESTED, CONNECTING, ACTIVE, ENDED, FAILED, TIMEOUT]
+        created_at:
+          type: integer
+          description: UTC 毫秒
+        expires_at:
+          type: integer
+          description: 会话到期时间（UTC 毫秒），到期后自动置 TIMEOUT
+        activated_at:
+          type: [integer, 'null']
+        ended_at:
+          type: [integer, 'null']
+        end_reason:
+          type: [string, 'null']
+          description: USER_ENDED / EXPIRED 等
+        preview_url:
+          type: string
+          format: uri
+          description: Edge 供流的 MJPEG 地址，仅创建会话时返回
+        token:
+          type: string
+          description: 短期预览 token，仅创建会话时返回
+        token_expires_at:
+          type: integer
+          description: token 到期时间（UTC 毫秒）
+        width:
+          type: integer
+          description: 预览画面宽度（会话级，首个申请者决定）
+        height:
+          type: integer
+        fps:
+          type: integer
+          description: 出图帧率（5 / 8 / 15）
+        jpeg_quality:
+          type: integer
+          description: JPEG 质量预设（50 低 / 70 中 / 88 高）
+        viewer_count:
+          type: integer
+          description: 当前同时观看人数；为 0 且会话未结束时表示尚无人在线
+        recording_status:
+          type: [string, 'null']
+          enum: [READY, FAILED, null]
+          description: Edge 录像留存结果，未回传时为 null
+        recording_size_bytes:
+          type: [integer, 'null']
+          description: 录像文件大小（字节）
+        recording_duration_ms:
+          type: [integer, 'null']
+          description: 录像时长（毫秒）
+        recording_url:
+          type: [string, 'null']
+          format: uri
+          description: 录像下载地址（Edge），仅 recording_status=READY 时返回
+
+    AuditLog:
+      type: object
+      description: |
+        操作留痕。occurred_at 为 UTC Unix 毫秒。
+        result=SUCCESS 表示操作放行并执行，DENIED 表示被认证/授权拒绝。
+        trace_id 与响应体/响应头 X-Trace-Id 一致，可用于串联一次完整请求。
+      required: [audit_id, action, result, occurred_at]
+      properties:
+        audit_id:
+          type: string
+          format: uuid
+        actor_user_id:
+          type: [string, 'null']
+          format: uuid
+          description: 未认证请求（如登录失败、无令牌）为 null
+        actor_role:
+          type: [string, 'null']
+          enum: [SYSTEM_ADMIN, ORGANIZATION_ADMIN, CARE_STAFF, FAMILY, VIEWER, null]
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+        action:
+          type: string
+          description: 成功事件用动作名（如 alarm.assign），拒绝事件用 "METHOD /path"
+        resource_type:
+          type: [string, 'null']
+        resource_id:
+          type: [string, 'null']
+        result:
+          type: string
+          enum: [SUCCESS, DENIED]
+        occurred_at:
+          type: integer
+        trace_id:
+          type: [string, 'null']
+        client_ip:
+          type: [string, 'null']
+        client_type:
+          type: [string, 'null']
+          enum: [console-pc, console-mobile, edge-agent, null]
+          description: 请求端形态，来自控制台或 Edge 上报的 X-Client-Type；仅用于展示与审计，不参与权限判断
+        detail:
+          type: [object, 'null']
+          additionalProperties: true
+
+    CreateInvitationRequest:
+      type: object
+      required: [resident_id]
+      additionalProperties: false
+      properties:
+        resident_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+          description: 仅 SYSTEM_ADMIN 需要显式指定；机构管理员自动取本组织
+        relation:
+          type: string
+          default: FAMILY
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 7
+
+    Invitation:
+      type: object
+      description: 明文邀请码只在本响应中出现一次，服务端仅存哈希。
+      required: [code, resident_id, organization_id, relation, expires_at]
+      properties:
+        code:
+          type: string
+          examples: [K7QM2XPD]
+        resident_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        relation:
+          type: string
+        expires_at:
+          type: integer
+
+    RegisterByInviteRequest:
+      type: object
+      required: [code, username, password]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+          description: 至少 8 位，且同时包含字母与数字
+        display_name:
+          type: string
+
+    ActivateRequest:
+      type: object
+      required: [username, activation_code, password]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+        activation_code:
+          type: string
+        password:
+          type: string
+
+    CreateFamilyApplicationRequest:
+      type: object
+      required: [resident_id, applicant_name, phone, username]
+      additionalProperties: false
+      properties:
+        resident_id:
+          type: string
+          format: uuid
+        applicant_name:
+          type: string
+        phone:
+          type: string
+        username:
+          type: string
+        relation:
+          type: string
+          default: FAMILY
+        note:
+          type: [string, 'null']
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+          description: 缺省取服务端配置的默认组织
+
+    FamilyApplication:
+      type: object
+      description: 开户申请。PENDING -> APPROVED（发激活码）-> ACTIVATED，或 PENDING -> REJECTED。
+      required: [application_id, organization_id, resident_id, applicant_name, phone, username, status, created_at]
+      properties:
+        application_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        resident_id:
+          type: string
+          format: uuid
+        applicant_name:
+          type: string
+        phone:
+          type: string
+        username:
+          type: string
+        relation:
+          type: string
+        note:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED, ACTIVATED]
+        reject_reason:
+          type: [string, 'null']
+        reviewed_by:
+          type: [string, 'null']
+          format: uuid
+        reviewed_at:
+          type: [integer, 'null']
+        created_at:
+          type: integer
+
+    ActivationTicket:
+      type: object
+      description: 审批通过后发放的一次性激活码，明文仅本次返回。
+      required: [application_id, username, activation_code, expires_at]
+      properties:
+        application_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        activation_code:
+          type: string
+        expires_at:
+          type: integer
+
+    CareRelationship:
+      type: object
+      description: 家属与住户的照护关系，决定 FAMILY 角色的数据可见范围。
+      required: [relationship_id, resident_id, organization_id, relation, status, created_at]
+      properties:
+        relationship_id:
+          type: string
+          format: uuid
+        resident_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        relation:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED]
+        granted_by:
+          type: [string, 'null']
+          format: uuid
+        created_at:
+          type: integer
+
+    ResidentStatus:
+      type: string
+      description: 停用不做物理删除，仅置为 INACTIVE。
+      enum: [ACTIVE, INACTIVE]
+
+    ResidentGender:
+      type: string
+      enum: [MALE, FEMALE, UNKNOWN]
+
+    Resident:
+      type: object
+      description: 住户档案。事件、告警、照护关系中的 resident_id 均指向此对象。
+      required: [resident_id, organization_id, name, status, created_at, updated_at]
+      properties:
+        resident_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        gender:
+          oneOf:
+            - $ref: '#/components/schemas/ResidentGender'
+            - type: 'null'
+        birth_year:
+          type: [integer, 'null']
+          minimum: 1900
+          maximum: 2100
+        room_id:
+          type: [string, 'null']
+          format: uuid
+        bed_no:
+          type: [string, 'null']
+        care_level:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/ResidentStatus'
+        notes:
+          type: [string, 'null']
+        created_at:
+          type: integer
+          description: UTC 毫秒
+        updated_at:
+          type: integer
+          description: UTC 毫秒
+
+    ResidentPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Resident'
+        total:
+          type: integer
+          description: 已按授权范围过滤后的总数
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    CreateResidentRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+          description: 仅系统管理员需要；机构管理员固定写入本组织
+        gender:
+          oneOf:
+            - $ref: '#/components/schemas/ResidentGender'
+            - type: 'null'
+        birth_year:
+          type: [integer, 'null']
+          minimum: 1900
+          maximum: 2100
+        room_id:
+          type: [string, 'null']
+          format: uuid
+        bed_no:
+          type: [string, 'null']
+        care_level:
+          type: [string, 'null']
+        notes:
+          type: [string, 'null']
+
+    UpdateResidentRequest:
+      type: object
+      description: 只更新出现的字段；至少一个字段，空对象返回 422。
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        gender:
+          oneOf:
+            - $ref: '#/components/schemas/ResidentGender'
+            - type: 'null'
+        birth_year:
+          type: [integer, 'null']
+          minimum: 1900
+          maximum: 2100
+        room_id:
+          type: [string, 'null']
+          format: uuid
+        bed_no:
+          type: [string, 'null']
+        care_level:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/ResidentStatus'
+        notes:
+          type: [string, 'null']
+
+    User:
+      type: object
+      description: 平台账号（不含密码哈希）。
+      required: [user_id, username, display_name, role, is_active, created_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+        is_active:
+          type: boolean
+        created_at:
+          type: integer
+          description: UTC 毫秒
+
+    UserPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        total:
+          type: integer
+          description: 已按授权范围过滤后的总数
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    CreateUserRequest:
+      type: object
+      required: [username, password, role]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          description: 至少 8 位，且同时包含字母和数字
+        display_name:
+          type: [string, 'null']
+          maxLength: 64
+        role:
+          $ref: '#/components/schemas/UserRole'
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+          description: 仅系统管理员需要；机构管理员固定写入本组织
+
+    UpdateUserRequest:
+      type: object
+      description: 只更新出现的字段；至少一个字段，空对象返回 422。
+      additionalProperties: false
+      properties:
+        display_name:
+          type: [string, 'null']
+          maxLength: 64
+        role:
+          $ref: '#/components/schemas/UserRole'
+        is_active:
+          type: boolean
+
+    OrganizationStatus:
+      type: string
+      description: 停用不做物理删除，仅置为 INACTIVE。
+      enum: [ACTIVE, INACTIVE]
+
+    Organization:
+      type: object
+      description: 机构主数据。用户、住户、设备与审计的组织归属均指向此对象。
+      required: [organization_id, code, name, status, created_at, updated_at]
+      properties:
+        organization_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: 全局唯一，写入前统一转大写
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/OrganizationStatus'
+        created_at:
+          type: integer
+          description: UTC 毫秒
+        updated_at:
+          type: integer
+          description: UTC 毫秒
+
+    OrganizationPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Organization'
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    CreateOrganizationRequest:
+      type: object
+      required: [code, name]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 32
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+
+    UpdateOrganizationRequest:
+      type: object
+      description: 只更新出现的字段；至少一个字段，空对象返回 422。编码不可修改。
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        status:
+          $ref: '#/components/schemas/OrganizationStatus'
+
+    RoomStatus:
+      type: string
+      description: 停用不影响历史住户与事件的房间引用。
+      enum: [ACTIVE, INACTIVE]
+
+    Room:
+      type: object
+      description: 房间主数据。住户档案的 room_id 指向此对象。
+      required: [room_id, organization_id, name, status, created_at, updated_at]
+      properties:
+        room_id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        organization_name:
+          type: [string, 'null']
+          description: 仅列表接口返回，便于控制台直接展示机构名
+        name:
+          type: string
+        floor_no:
+          type: [integer, 'null']
+          minimum: -5
+          maximum: 200
+        status:
+          $ref: '#/components/schemas/RoomStatus'
+        created_at:
+          type: integer
+          description: UTC 毫秒
+        updated_at:
+          type: integer
+          description: UTC 毫秒
+
+    RoomPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Room'
+        total:
+          type: integer
+          description: 已按授权范围过滤后的总数
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    CreateRoomRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        organization_id:
+          type: [string, 'null']
+          format: uuid
+          description: 仅系统管理员需要；机构管理员固定写入本组织
+        floor_no:
+          type: [integer, 'null']
+          minimum: -5
+          maximum: 200
+
+    UpdateRoomRequest:
+      type: object
+      description: 只更新出现的字段；至少一个字段，空对象返回 422。
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        floor_no:
+          type: [integer, 'null']
+          minimum: -5
+          maximum: 200
+        status:
+          $ref: '#/components/schemas/RoomStatus'
+
+    PushPlatform:
+      type: string
+      enum: [ANDROID, IOS, WEB]
+
+    PushTokenStatus:
+      type: string
+      description: |
+        ACTIVE 可投递；REVOKED 为 App 主动解绑；INVALID 由服务商回执判定
+        （400/404/410），后续不再用于投递。
+      enum: [ACTIVE, REVOKED, INVALID]
+
+    PushTokenRequest:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 8
+          maxLength: 256
+        platform:
+          $ref: '#/components/schemas/PushPlatform'
+        app_version:
+          type: [string, 'null']
+          maxLength: 32
+
+    PushToken:
+      type: object
+      description: 推送 Token 的绑定信息；明文 token 不回传。
+      required: [token_id, platform, status, created_at, updated_at]
+      properties:
+        token_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: '#/components/schemas/PushPlatform'
+        app_version:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/PushTokenStatus'
+        created_at:
+          type: integer
+          description: UTC 毫秒
+        updated_at:
+          type: integer
+          description: UTC 毫秒
+
+    DeliveryStatus:
+      type: string
+      description: |
+        推送投递状态机：PENDING → ACCEPTED → DELIVERED → CLICKED。
+        FAILED 为退避重试耗尽；SKIPPED 表示接收人没有可用 Token。
+        与站内 `read` 相互独立：送达不等于已读。
+      enum: [PENDING, ACCEPTED, DELIVERED, CLICKED, FAILED, SKIPPED]
+
+    NotificationType:
+      type: string
+      enum: [ALARM_CREATED, ALARM_ESCALATED, DEVICE_OFFLINE, APP_UPDATE]
+
+    Notification:
+      type: object
+      description: 通知中心条目，按 user_id 收敛，家属只能看到绑定住户的通知。
+      required:
+        [notification_id, type, severity, title, body, delivery_status, read,
+         attempts, created_at]
+      properties:
+        notification_id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        severity:
+          $ref: '#/components/schemas/RiskLevel'
+        title:
+          type: string
+        body:
+          type: string
+        alarm_id:
+          type: [string, 'null']
+          format: uuid
+        event_id:
+          type: [string, 'null']
+          format: uuid
+        device_id:
+          type: [string, 'null']
+          format: uuid
+        resident_id:
+          type: [string, 'null']
+          format: uuid
+        delivery_status:
+          $ref: '#/components/schemas/DeliveryStatus'
+        read:
+          type: boolean
+          description: 站内已读，与推送送达状态无关
+        attempts:
+          type: integer
+          description: 已投递尝试次数
+        error:
+          type: [string, 'null']
+          description: 最近一次失败原因
+        read_at:
+          type: [integer, 'null']
+          description: UTC 毫秒
+        clicked_at:
+          type: [integer, 'null']
+          description: UTC 毫秒
+        sent_at:
+          type: [integer, 'null']
+          description: UTC 毫秒
+        delivered_at:
+          type: [integer, 'null']
+          description: UTC 毫秒
+        created_at:
+          type: integer
+          description: UTC 毫秒
+
+    PushReceipt:
+      type: object
+      description: 推送服务商回执。ACCEPTED 不改状态；状态只前进不倒退。
+      required: [provider_message_id, status]
+      additionalProperties: false
+      properties:
+        provider_message_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+        status:
+          type: string
+          enum: [ACCEPTED, DELIVERED, FAILED]
+        error:
+          type: [string, 'null']
+          maxLength: 250
+
+    NotificationPreferenceUpdate:
+      type: object
+      description: |
+        推送偏好。免打扰起止小时需同时设置或同时为空，起止相同视为不启用；
+        命中的通知降级为仅站内（SKIPPED），站内通知仍可正常读取。
+      additionalProperties: false
+      properties:
+        muted_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationType'
+        muted_levels:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskLevel'
+        quiet_start_hour:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 23
+        quiet_end_hour:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 23
+
+    NotificationPreference:
+      type: object
+      required: [user_id, muted_types, muted_levels]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        muted_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationType'
+        muted_levels:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskLevel'
+        quiet_start_hour:
+          type: [integer, 'null']
+        quiet_end_hour:
+          type: [integer, 'null']
+        updated_at:
+          type: [integer, 'null']
+          description: UTC 毫秒；未设置过为空
+
+    PushStats:
+      type: object
+      description: |
+        推送运维视图，按调用者组织范围统计。失败率 = FAILED 投递数 / 总投递数；
+        retrying 为仍在退避重试中的投递数。
+      required: [notifications, deliveries, tokens, generated_at]
+      properties:
+        notifications:
+          type: object
+          required: [total, unread, by_status, by_type]
+          properties:
+            total:
+              type: integer
+            unread:
+              type: integer
+            by_status:
+              type: object
+              additionalProperties:
+                type: integer
+            by_type:
+              type: object
+              additionalProperties:
+                type: integer
+        deliveries:
+          type: object
+          required: [total, by_status, failure_rate, retrying]
+          properties:
+            total:
+              type: integer
+            by_status:
+              type: object
+              additionalProperties:
+                type: integer
+            failure_rate:
+              type: number
+              minimum: 0
+              maximum: 1
+            retrying:
+              type: integer
+        tokens:
+          type: object
+          required: [active, by_status, active_users]
+          properties:
+            active:
+              type: integer
+            by_status:
+              type: object
+              additionalProperties:
+                type: integer
+            active_users:
+              type: integer
+        generated_at:
+          type: integer
+          description: UTC 毫秒
+

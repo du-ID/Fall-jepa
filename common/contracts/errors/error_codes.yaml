@@ -1,0 +1,241 @@
+# Fall-JEPA 统一错误码
+# 版本：1.0（草案）
+# 状态：待 A / C 评审
+# REST 错误响应统一格式（外层 success:false）：
+#   { "success": false, "error": { "code": "DEVICE_NOT_FOUND", "message": "Device not found" }, "trace_id": "<uuid>" }
+# message 仅作人类可读提示，客户端逻辑必须基于 code 判断。
+
+version: "1.0"
+
+format:
+  required: [success, error, trace_id]
+  error_required: [code, message]
+  note: 禁止仅返回 error / failed / "something went wrong" 之类的模糊文本。
+
+codes:
+
+  # -------------------------------------------------------------
+  # 认证与授权
+  # -------------------------------------------------------------
+  AUTH_UNAUTHORIZED:
+    http_status: 401
+    message: "未携带有效凭证"
+  AUTH_TOKEN_EXPIRED:
+    http_status: 401
+    message: "Access Token 已过期，请刷新"
+  AUTH_TOKEN_INVALID:
+    http_status: 401
+    message: "Token 无效或已被吊销"
+  AUTH_REFRESH_REUSED:
+    http_status: 401
+    message: "Refresh Token 已被使用，请重新登录"
+  AUTH_ACCOUNT_DISABLED:
+    http_status: 403
+    message: "账号已停用"
+  AUTH_FORBIDDEN:
+    http_status: 403
+    message: "无权执行该操作"
+  AUTH_RESOURCE_NOT_FOUND:
+    http_status: 404
+    message: "资源不存在或不可见"
+    note: 跨组织访问统一返回本错误，避免通过返回码差异探测资源存在性。
+
+  # -------------------------------------------------------------
+  # 通用校验
+  # -------------------------------------------------------------
+  COMMON_VALIDATION_FAILED:
+    http_status: 422
+    message: "请求参数校验失败"
+  COMMON_UNSUPPORTED_PROTOCOL_VERSION:
+    http_status: 400
+    message: "不支持的协议版本"
+  COMMON_RATE_LIMITED:
+    http_status: 429
+    message: "请求过于频繁"
+  COMMON_ERROR:
+    http_status: 500
+    message: "服务内部错误"
+    note: 兜底错误码，正常业务分支不得使用。
+
+  # -------------------------------------------------------------
+  # 设备
+  # -------------------------------------------------------------
+  DEVICE_NOT_FOUND:
+    http_status: 404
+    message: "设备不存在"
+  DEVICE_OFFLINE:
+    http_status: 409
+    message: "设备离线，无法执行该操作"
+  DEVICE_IDENTITY_MISMATCH:
+    http_status: 403
+    message: "消息来源与设备身份不匹配"
+  DEVICE_BIND_CONFLICT:
+    http_status: 409
+    message: "设备已绑定到其他组织或房间"
+  DEVICE_COMMAND_TIMEOUT:
+    http_status: 504
+    message: "命令超时未收到回执"
+  COMMAND_NOT_FOUND:
+    http_status: 404
+    message: "命令不存在"
+  DEVICE_CONFIG_INVALID:
+    http_status: 422
+    message: "设备配置参数不合法"
+
+  # -------------------------------------------------------------
+  # 事件
+  # -------------------------------------------------------------
+  EVENT_NOT_FOUND:
+    http_status: 404
+    message: "事件不存在"
+  EVENT_INVALID_PAYLOAD:
+    http_status: 422
+    message: "事件消息不符合 Schema"
+    note: 重复事件不返回错误，按 event_id 幂等命中已有记录并返回 200。
+  EVENT_RESIDENT_UNKNOWN:
+    http_status: 409
+    message: "无法确定事件对应的被照护人"
+
+  # -------------------------------------------------------------
+  # 告警
+  # -------------------------------------------------------------
+  ALARM_NOT_FOUND:
+    http_status: 404
+    message: "告警不存在"
+  ALARM_INVALID_TRANSITION:
+    http_status: 409
+    message: "非法的状态迁移"
+  ALARM_ALREADY_CLAIMED:
+    http_status: 409
+    message: "该告警已被其他人员接手"
+  ALARM_ALREADY_RESOLVED:
+    http_status: 409
+    message: "告警已关闭"
+  ALARM_RESULT_REQUIRED:
+    http_status: 422
+    message: "关闭告警必须提供处置结果"
+  ALARM_RULE_NOT_FOUND:
+    http_status: 404
+    message: "告警规则不存在"
+  ALARM_RULE_NAME_TAKEN:
+    http_status: 409
+    message: "本机构已存在同名告警规则"
+
+  # -------------------------------------------------------------
+  # Edge 侧（设备上报）
+  # -------------------------------------------------------------
+  EDGE_CAMERA_UNAVAILABLE:
+    http_status: 503
+    message: "摄像头不可用"
+  EDGE_MODEL_LOAD_FAILED:
+    http_status: 500
+    message: "模型加载失败"
+  EDGE_INFERENCE_FAILED:
+    http_status: 500
+    message: "推理失败"
+  EDGE_DISK_FULL:
+    http_status: 507
+    message: "磁盘空间不足"
+  EDGE_GPU_OOM:
+    http_status: 500
+    message: "GPU 显存不足"
+
+  # -------------------------------------------------------------
+  # OTA / 模型升级
+  # -------------------------------------------------------------
+  OTA_DOWNLOAD_FAILED:
+    http_status: 502
+    message: "模型下载失败"
+  OTA_HASH_MISMATCH:
+    http_status: 422
+    message: "SHA256 校验不通过"
+  OTA_LOAD_FAILED:
+    http_status: 500
+    message: "模型加载失败"
+  OTA_INCOMPATIBLE_EDGE_VERSION:
+    http_status: 409
+    message: "Edge 版本不满足模型最低要求"
+  OTA_ROLLOUT_STOPPED:
+    http_status: 409
+    message: "发布已停止"
+  OTA_ROLLBACK_FAILED:
+    http_status: 500
+    message: "回滚失败"
+
+  # -------------------------------------------------------------
+  # 云端依赖
+  # -------------------------------------------------------------
+  CLOUD_DB_UNAVAILABLE:
+    http_status: 503
+    message: "数据库不可用"
+  CLOUD_REDIS_UNAVAILABLE:
+    http_status: 503
+    message: "缓存不可用"
+  CLOUD_MQTT_UNAVAILABLE:
+    http_status: 503
+    message: "消息通道不可用"
+  CLOUD_STORAGE_UNAVAILABLE:
+    http_status: 503
+    message: "对象存储不可用"
+  CLOUD_PUSH_UNAVAILABLE:
+    http_status: 503
+    message: "推送服务不可用"
+  CLOUD_MEDIA_UNAVAILABLE:
+    http_status: 503
+    message: "媒体服务不可用"
+
+  # -------------------------------------------------------------
+  # 视频与录像
+  # -------------------------------------------------------------
+  VIDEO_SESSION_NOT_FOUND:
+    http_status: 404
+    message: "视频会话不存在"
+  VIDEO_SESSION_LIMIT_EXCEEDED:
+    http_status: 429
+    message: "并发观看数超限"
+  VIDEO_UNAVAILABLE:
+    http_status: 503
+    message: "视频源不可用"
+  VIDEO_NOT_READY:
+    http_status: 409
+    message: "录像尚未上传完成"
+  VIDEO_URL_EXPIRED:
+    http_status: 410
+    message: "播放地址已过期，请重新申请"
+  VIDEO_URL_INVALID:
+    http_status: 403
+    message: "播放或上传地址无效"
+  RECORDING_NOT_FOUND:
+    http_status: 404
+    message: "录像不存在"
+  RECORDING_ALREADY_UPLOADED:
+    http_status: 409
+    message: "录像已上传完成，如需重新上传请先删除"
+  RECORDING_DELETED:
+    http_status: 409
+    message: "录像已删除，不能重新上传"
+  RECORDING_UPLOAD_MISSING:
+    http_status: 409
+    message: "录像文件尚未上传"
+  RECORDING_SIZE_MISMATCH:
+    http_status: 422
+    message: "录像文件大小与登记不一致"
+  RECORDING_HASH_MISMATCH:
+    http_status: 422
+    message: "录像文件摘要校验失败"
+  RECORDING_TOO_LARGE:
+    http_status: 413
+    message: "录像文件超过大小上限"
+
+  # -------------------------------------------------------------
+  # 训练集成
+  # -------------------------------------------------------------
+  TRAINING_JOB_NOT_FOUND:
+    http_status: 404
+    message: "训练任务不存在"
+  TRAINING_SUBMIT_FAILED:
+    http_status: 502
+    message: "训练任务提交失败"
+  TRAINING_DATASET_NOT_APPROVED:
+    http_status: 409
+    message: "数据集未通过准入校验"

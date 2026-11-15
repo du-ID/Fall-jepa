@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/risk_update.schema.json",
+  "title": "RISK_UPDATE",
+  "description": "平滑后的风险值。风险值不自动等于告警，云端仍需按规则判定。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "RISK_UPDATE" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["camera_id", "risk", "risk_level", "model_version", "inferred_at"],
+      "properties": {
+        "resident_id": {
+          "$ref": "_common.schema.json#/$defs/uuid",
+          "description": "一台摄像头关联多人且无法确认身份时允许缺省"
+        },
+        "camera_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "room_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "risk": { "$ref": "_common.schema.json#/$defs/risk" },
+        "risk_level": { "$ref": "_common.schema.json#/$defs/risk_level" },
+        "model_version": { "$ref": "_common.schema.json#/$defs/semver" },
+        "inferred_at": { "$ref": "_common.schema.json#/$defs/timestamp_ms" }
+      }
+    }
+  }
+}

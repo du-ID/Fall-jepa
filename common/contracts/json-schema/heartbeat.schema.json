@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/heartbeat.schema.json",
+  "title": "HEARTBEAT",
+  "description": "Edge 周期心跳，用于在线判定。历史补传心跳不得让离线设备错误上线。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "HEARTBEAT" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agent_version": { "$ref": "_common.schema.json#/$defs/semver" },
+        "model_version": { "$ref": "_common.schema.json#/$defs/semver" },
+        "uptime_s": { "type": "integer", "minimum": 0 },
+        "device_type": {
+          "type": "string",
+          "enum": ["EDGE", "PC", "MOBILE"],
+          "description": "接入端运行形态：Edge 采集盒 / PC 客户端 / 移动端"
+        },
+        "platform": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "操作系统或芯片平台，如 LINUX / WINDOWS / ANDROID"
+        }
+      }
+    }
+  }
+}

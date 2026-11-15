@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/command_result.schema.json",
+  "title": "COMMAND_RESULT",
+  "description": "Edge 上报的命令执行回执。云端收到回执不等于业务目标已达成，仍需按结果字段区分成功与失败。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "COMMAND_RESULT" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command_id", "result", "finished_at"],
+      "properties": {
+        "command_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "result": { "$ref": "_common.schema.json#/$defs/execution_result" },
+        "error_code": { "$ref": "_common.schema.json#/$defs/error_code" },
+        "message": { "type": "string", "maxLength": 512 },
+        "finished_at": { "$ref": "_common.schema.json#/$defs/timestamp_ms" }
+      }
+    }
+  }
+}

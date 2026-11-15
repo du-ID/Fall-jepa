@@ -1,0 +1,304 @@
+asyncapi: 3.0.0
+
+info:
+  title: Fall-JEPA MQTT Contract
+  version: 1.0.0
+  description: |
+    Edge 与 Cloud 之间的 MQTT 契约（经 IoTDA 接入）。
+
+    统一约束：
+    - Topic 前缀 falljepa/v1/，v1 为协议主版本，破坏性变更升 v2。
+    - 所有消息使用统一信封，Schema 见 json-schema/ 目录。
+    - 字段 snake_case，ID 为 UUID，时间为 UTC Unix 毫秒。
+    - 设备身份与 Topic 中的 {device_id} 必须一致，不一致即拒收。
+
+    待确认项（见 docs/cloud_information_flow.md 第 6 节）：
+    - risk 与 command/result、ota/result 三个 Topic 为补充定义，需 A/B 确认后冻结。
+    - IoTDA 若不允许直接使用业务 Topic，需增加映射表与适配层。
+
+defaultContentType: application/json
+
+servers:
+  iotda:
+    host: '{iotda_host}'
+    protocol: mqtts
+    description: 华为云 IoTDA 接入点，TLS 双向认证
+    security:
+      - $ref: '#/components/securitySchemes/deviceCredential'
+    variables:
+      iotda_host:
+        default: 'iotda.example.com:8883'
+
+channels:
+  heartbeat:
+    address: 'falljepa/v1/device/{device_id}/heartbeat'
+    description: Edge 周期心跳，用于在线判定
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      heartbeat:
+        $ref: '#/components/messages/Heartbeat'
+
+  status:
+    address: 'falljepa/v1/device/{device_id}/status'
+    description: 设备状态上报
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      deviceStatus:
+        $ref: '#/components/messages/DeviceStatus'
+
+  telemetry:
+    address: 'falljepa/v1/device/{device_id}/telemetry'
+    description: 运行遥测
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      telemetry:
+        $ref: '#/components/messages/Telemetry'
+
+  risk:
+    address: 'falljepa/v1/device/{device_id}/risk'
+    description: |
+      平滑后的风险值。该 Topic 为补充定义（原规范 Topic 列表缺失），
+      待 A/B 确认后冻结。
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      riskUpdate:
+        $ref: '#/components/messages/RiskUpdate'
+
+  event:
+    address: 'falljepa/v1/device/{device_id}/event'
+    description: Edge 已判定的事件
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      eventCreated:
+        $ref: '#/components/messages/EventCreated'
+
+  alarm:
+    address: 'falljepa/v1/device/{device_id}/alarm'
+    description: 告警事件下发给客户端通道（Cloud 为生产者）
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      alarmCreated:
+        $ref: '#/components/messages/AlarmCreated'
+
+  command:
+    address: 'falljepa/v1/device/{device_id}/command'
+    description: 云端下发运维命令
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      command:
+        $ref: '#/components/messages/Command'
+
+  commandResult:
+    address: 'falljepa/v1/device/{device_id}/command/result'
+    description: 命令执行回执（补充定义，待确认）
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      commandResult:
+        $ref: '#/components/messages/CommandResult'
+
+  ota:
+    address: 'falljepa/v1/device/{device_id}/ota'
+    description: 模型升级意图
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      modelUpdate:
+        $ref: '#/components/messages/ModelUpdate'
+
+  otaResult:
+    address: 'falljepa/v1/device/{device_id}/ota/result'
+    description: 模型升级结果（补充定义，待确认）
+    parameters:
+      device_id:
+        $ref: '#/components/parameters/device_id'
+    messages:
+      updateResult:
+        $ref: '#/components/messages/UpdateResult'
+
+operations:
+  receiveHeartbeat:
+    action: receive
+    channel:
+      $ref: '#/channels/heartbeat'
+    messages:
+      - $ref: '#/channels/heartbeat/messages/heartbeat'
+  receiveDeviceStatus:
+    action: receive
+    channel:
+      $ref: '#/channels/status'
+    messages:
+      - $ref: '#/channels/status/messages/deviceStatus'
+  receiveTelemetry:
+    action: receive
+    channel:
+      $ref: '#/channels/telemetry'
+    messages:
+      - $ref: '#/channels/telemetry/messages/telemetry'
+  receiveRiskUpdate:
+    action: receive
+    channel:
+      $ref: '#/channels/risk'
+    messages:
+      - $ref: '#/channels/risk/messages/riskUpdate'
+  receiveEventCreated:
+    action: receive
+    channel:
+      $ref: '#/channels/event'
+    messages:
+      - $ref: '#/channels/event/messages/eventCreated'
+  receiveCommandResult:
+    action: receive
+    channel:
+      $ref: '#/channels/commandResult'
+    messages:
+      - $ref: '#/channels/commandResult/messages/commandResult'
+  receiveUpdateResult:
+    action: receive
+    channel:
+      $ref: '#/channels/otaResult'
+    messages:
+      - $ref: '#/channels/otaResult/messages/updateResult'
+  sendCommand:
+    action: send
+    channel:
+      $ref: '#/channels/command'
+    messages:
+      - $ref: '#/channels/command/messages/command'
+  sendModelUpdate:
+    action: send
+    channel:
+      $ref: '#/channels/ota'
+    messages:
+      - $ref: '#/channels/ota/messages/modelUpdate'
+
+components:
+  parameters:
+    device_id:
+      description: 设备 UUID，必须与消息信封中的 device_id 一致
+      examples:
+        - 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'
+
+  securitySchemes:
+    deviceCredential:
+      type: X509
+      description: 设备证书或密钥，按 IoTDA 选定方案管理；禁止使用云账号 AK/SK
+
+  messages:
+    Heartbeat:
+      name: HEARTBEAT
+      title: 心跳
+      payload:
+        $ref: 'json-schema/heartbeat.schema.json'
+      bindings:
+        mqtt:
+          qos: 0
+          retained: false
+
+    DeviceStatus:
+      name: DEVICE_STATUS
+      title: 设备状态
+      payload:
+        $ref: 'json-schema/device_status.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: true
+
+    Telemetry:
+      name: TELEMETRY
+      title: 遥测
+      payload:
+        $ref: 'json-schema/telemetry.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: false
+
+    RiskUpdate:
+      name: RISK_UPDATE
+      title: 风险更新
+      payload:
+        $ref: 'json-schema/risk_update.schema.json'
+      bindings:
+        mqtt:
+          qos: 0
+          retained: false
+      description: QoS 0，允许丢失中间帧；云端以 Redis 保持最新态。
+
+    EventCreated:
+      name: EVENT_CREATED
+      title: 事件创建
+      payload:
+        $ref: 'json-schema/event.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: false
+      description: QoS 1，可能重复投递，云端按 event_id 幂等。
+
+    AlarmCreated:
+      name: ALARM_CREATED
+      title: 告警创建
+      payload:
+        $ref: 'json-schema/alarm.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: false
+
+    Command:
+      name: COMMAND
+      title: 运维命令
+      payload:
+        $ref: 'json-schema/command.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: false
+
+    CommandResult:
+      name: COMMAND_RESULT
+      title: 命令回执
+      payload:
+        $ref: 'json-schema/command_result.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: false
+
+    ModelUpdate:
+      name: MODEL_UPDATE
+      title: 模型升级意图
+      payload:
+        $ref: 'json-schema/ota.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: false
+
+    UpdateResult:
+      name: UPDATE_RESULT
+      title: 升级结果
+      payload:
+        $ref: 'json-schema/update_result.schema.json'
+      bindings:
+        mqtt:
+          qos: 1
+          retained: false

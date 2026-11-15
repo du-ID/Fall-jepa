@@ -1,0 +1,195 @@
+# Fall-JEPA 公共枚举
+# 版本：1.0（草案）
+# 状态：待 A / C 评审
+# 规则：各端只能使用本文件定义的取值，不得自行扩展。
+#       新增枚举值必须走 Contract 变更流程，并同步 json-schema/ 与 golden_messages。
+
+version: "1.0"
+protocol_version: "1.0"
+
+# ---------------------------------------------------------------
+# 风险等级
+# ---------------------------------------------------------------
+risk_level:
+  frozen: true
+  values:
+    - SAFE
+    - WARNING
+    - CRITICAL
+  note: 风险值 risk 为 [0,1] 浮点，risk_level 单独表达，二者不可互相替代。
+
+# ---------------------------------------------------------------
+# 设备状态
+# ---------------------------------------------------------------
+device_status:
+  frozen: true
+  values:
+    - ONLINE
+    - OFFLINE
+    - DEGRADED
+    - ERROR
+  note: DEGRADED 表示在线但能力受限（如 FPS 下降、磁盘不足）；ERROR 表示故障。
+
+# ---------------------------------------------------------------
+# 告警状态机
+# 合法迁移：NEW -> ASSIGNED -> ACKNOWLEDGED -> IN_PROGRESS -> RESOLVED
+# 不允许跳级，不允许回退。
+# ---------------------------------------------------------------
+alarm_status:
+  frozen: true
+  values:
+    - NEW
+    - ASSIGNED
+    - ACKNOWLEDGED
+    - IN_PROGRESS
+    - RESOLVED
+  transitions:
+    NEW: [ASSIGNED]
+    ASSIGNED: [ACKNOWLEDGED]
+    ACKNOWLEDGED: [IN_PROGRESS]
+    IN_PROGRESS: [RESOLVED]
+    RESOLVED: []
+  note: |
+    Assign（抢单/指派）与 On My Way（赶往现场）统一映射为 ASSIGNED，记录 handler_user_id。
+    Acknowledge（确认收到）映射为 ACKNOWLEDGED。
+    IN_PROGRESS 由 in_progress 动作进入；RESOLVED 由 resolve 动作进入。
+
+# ---------------------------------------------------------------
+# 人工反馈 / 事件结论
+# ---------------------------------------------------------------
+event_result:
+  frozen: true
+  values:
+    - CONFIRMED_FALL
+    - FALSE_ALARM
+    - NEAR_FALL
+    - NO_PERSON
+    - DEVICE_ERROR
+    - UNKNOWN
+
+# ---------------------------------------------------------------
+# 反馈来源
+# ---------------------------------------------------------------
+label_source:
+  frozen: true
+  values:
+    - FAMILY
+    - PROFESSIONAL
+    - SYSTEM
+
+# ---------------------------------------------------------------
+# 实时消息类型
+# ---------------------------------------------------------------
+message_type:
+  frozen: true
+  values:
+    - HEARTBEAT
+    - DEVICE_STATUS
+    - TELEMETRY
+    - RISK_UPDATE
+    - EVENT_CREATED
+    - ALARM_CREATED
+    - COMMAND
+    - COMMAND_RESULT
+    - MODEL_UPDATE
+    - UPDATE_RESULT
+
+# ---------------------------------------------------------------
+# 命令类型
+# ---------------------------------------------------------------
+command_type:
+  frozen: false
+  values:
+    - UPDATE_CONFIG
+    - RESTART_INFERENCE
+    - PING
+  note: 首版仅支持上述三类，扩展需变更流程。
+
+# ---------------------------------------------------------------
+# 命令/升级执行结果（设备侧上报的即时结论）
+# ---------------------------------------------------------------
+execution_result:
+  frozen: true
+  values:
+    - SUCCESS
+    - FAILED
+
+# ---------------------------------------------------------------
+# 云端任务状态（云端视角，含超时）
+# ---------------------------------------------------------------
+task_status:
+  frozen: true
+  values:
+    - PENDING
+    - SENT
+    - IN_PROGRESS
+    - SUCCESS
+    - FAILED
+    - TIMEOUT
+    - ROLLED_BACK
+  note: |
+    云端发出命令不等于成功。必须区分「未收到回执(PENDING/SENT)」、
+    「超时(TIMEOUT)」、「明确失败(FAILED)」、「成功(SUCCESS)」。
+
+# ---------------------------------------------------------------
+# 模型生命周期
+# ---------------------------------------------------------------
+model_lifecycle:
+  frozen: false
+  values:
+    - CANDIDATE
+    - VALIDATED
+    - CANARY
+    - PRODUCTION
+    - DEPRECATED
+
+# ---------------------------------------------------------------
+# 用户角色
+# ---------------------------------------------------------------
+user_role:
+  frozen: true
+  values:
+    - SYSTEM_ADMIN
+    - ORGANIZATION_ADMIN
+    - CARE_STAFF
+    - FAMILY
+    - VIEWER
+
+# ---------------------------------------------------------------
+# 录像状态
+# ---------------------------------------------------------------
+video_status:
+  frozen: true
+  values:
+    - PENDING_UPLOAD
+    - UPLOADED
+    - FAILED
+    - DELETED
+
+# ---------------------------------------------------------------
+# 实时视频会话状态
+# ---------------------------------------------------------------
+video_session_status:
+  frozen: false
+  values:
+    - REQUESTED
+    - CONNECTING
+    - ACTIVE
+    - ENDED
+    - FAILED
+    - TIMEOUT
+
+# ---------------------------------------------------------------
+# 通知发送状态（分段记录，不可混淆）
+# ---------------------------------------------------------------
+notification_status:
+  frozen: false
+  values:
+    - QUEUED
+    - PROVIDER_ACCEPTED
+    - DELIVERED
+    - OPENED
+    - FAILED
+  note: |
+    PROVIDER_ACCEPTED 仅代表服务商受理，不等于设备送达；
+    DELIVERED 才代表设备收到；OPENED 代表用户点击。

@@ -1,0 +1,25 @@
+services:
+  falljepa:
+    build: .
+    image: falljepa-cloud:1.0.0
+    container_name: falljepa-cloud
+    restart: unless-stopped
+    init: true
+    env_file:
+      - backend/.env.docker
+    expose:
+      # 只在 compose 网络内暴露；公网入口是 nginx，宿主调试端口见 docker-compose.local.yml
+      - "8000"
+    volumes:
+      - falljepa-data:/data
+    environment:
+      TZ: Asia/Shanghai
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  falljepa-data: {}

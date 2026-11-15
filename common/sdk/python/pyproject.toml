@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "falljepa-contracts"
+version = "1.0.0"
+description = "Fall-JEPA 跨端契约 SDK（由 common/contracts 生成的 Pydantic v2 模型）"
+requires-python = ">=3.10"
+dependencies = ["pydantic>=2.5"]
+
+[tool.setuptools.packages.find]
+include = ["falljepa_contracts*"]
+
+[tool.setuptools.package-data]
+falljepa_contracts = ["*.py"]

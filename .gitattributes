@@ -1,0 +1,12 @@
+# 仓库统一 LF：部署脚本、nginx 配置、Dockerfile 用 CRLF 会在 Linux 容器里出错
+* text=auto eol=lf
+
+# 二进制文件不做换行转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.mjpg binary
+*.db binary
+*.woff binary
+*.woff2 binary

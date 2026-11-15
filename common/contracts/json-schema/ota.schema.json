@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/ota.schema.json",
+  "title": "MODEL_UPDATE",
+  "description": "模型升级意图。只携带元数据与受限下载授权，模型文件由 Edge 经 HTTPS 从 OBS 拉取，不经 MQTT。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "MODEL_UPDATE" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deployment_id",
+        "model_id",
+        "model_version",
+        "artifact_url",
+        "sha256",
+        "size_bytes",
+        "issued_at",
+        "expires_at"
+      ],
+      "properties": {
+        "deployment_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "model_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "model_version": { "$ref": "_common.schema.json#/$defs/semver" },
+        "artifact_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "短时有效的 OBS 预签名下载地址，禁止下发长期 AK/SK"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "小写十六进制 SHA256"
+        },
+        "size_bytes": { "type": "integer", "minimum": 1 },
+        "min_edge_version": { "$ref": "_common.schema.json#/$defs/semver" },
+        "issued_at": { "$ref": "_common.schema.json#/$defs/timestamp_ms" },
+        "expires_at": { "$ref": "_common.schema.json#/$defs/timestamp_ms" }
+      }
+    }
+  }
+}

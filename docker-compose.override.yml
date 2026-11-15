@@ -1,0 +1,49 @@
+services:
+  # falljepa 的 8000 已在主 compose 中绑定到 127.0.0.1，无需在此重复声明
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: falljepa-nginx
+    restart: unless-stopped
+    depends_on:
+      - falljepa
+    environment:
+      # 项目根 .env 中的 DOMAIN；缺失时 compose 直接报错
+      DOMAIN: "${DOMAIN:?set DOMAIN in project .env}"
+      # Edge 供流地址：本地默认走宿主 9100，生产改成 Edge 公网地址
+      EDGE_UPSTREAM: "${EDGE_UPSTREAM:-host.docker.internal:9100}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/templates:/etc/nginx/templates:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot-webroot:/var/www/certbot:ro
+      - ./deploy/nginx/entrypoint.sh:/usr/local/bin/nginx-entrypoint.sh:ro
+    # 自定义入口：生成模板 + 每 6 小时 reload（官方 entrypoint 仅在 command 为 nginx 时生成模板）
+    entrypoint:
+      - /bin/sh
+      - /usr/local/bin/nginx-entrypoint.sh
+
+  certbot:
+    image: certbot/certbot:latest
+    container_name: falljepa-certbot
+    restart: unless-stopped
+    depends_on:
+      - nginx
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot-webroot:/var/www/certbot
+    # 每 12 小时尝试续期；webroot 与首次签发保持一致
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h; done
+
+volumes:
+  letsencrypt:
+  certbot-webroot:

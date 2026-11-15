@@ -1,0 +1,25 @@
+.git
+.gitignore
+.venv
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/.pytest_cache
+
+# 密钥与本地配置不进镜像（示例模板保留）
+**/.env
+**/.env.*
+!**/.env.example
+
+# 运行时数据不进镜像
+backend/falljepa.db
+backend/falljepa.db-wal
+backend/falljepa.db-shm
+backend/storage
+simulator/live_recordings
+.screenshots
+.trae
+
+# 文档与临时脚本
+*.md
+_verify_live.py

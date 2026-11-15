@@ -1,0 +1,79 @@
+"""应用配置（pydantic-settings）。所有配置经环境变量 / .env 注入，禁止硬编码密钥。"""
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "Fall-JEPA Cloud"
+    debug: bool = True
+    # 本地默认 SQLite；生产切 PostgreSQL，见 .env.example
+    database_url: str = "sqlite:///./falljepa.db"
+    # S0 预留：接真实 Redis 时启用
+    redis_url: str | None = None
+
+    # --- 认证 ---
+    # 本地默认值仅供开发，生产必须通过环境变量注入强随机串
+    jwt_secret: str = "dev-only-change-me-falljepa"
+    jwt_algorithm: str = "HS256"
+    access_token_ttl_minutes: int = 30
+    refresh_token_ttl_days: int = 7
+
+    # --- 本地初始化 ---
+    # 首次启动且用户表为空时创建演示账号（生产环境应关闭或改用运维脚本）
+    bootstrap_demo_users: bool = True
+    bootstrap_organization_id: str = "11111111-1111-1111-1111-111111111111"
+    bootstrap_admin_password: str = "Admin@12345"
+    ingest_auth_token: str | None = None
+    # 告警超时升级后台扫描间隔（秒）；列表/详情读取也会触发一次扫描
+    alarm_escalation_interval_seconds: int = 15
+
+    # --- 风险历史与设备运行状态 ---
+    # 抽样间隔（秒）：同一设备在该窗口内最多落一条，避免把每帧推理结果写库
+    risk_sample_interval_seconds: int = 5
+    runtime_sample_interval_seconds: int = 5
+    # 历史采样保留天数与清理扫描间隔（秒）
+    history_retention_days: int = 7
+    history_cleanup_interval_seconds: int = 3600
+
+    # --- 录像存储（本地目录模拟 OBS，上云后替换为真实对象存储） ---
+    storage_dir: str = "storage"
+    # 签名 URL 的 HMAC 密钥，生产必须通过环境变量注入强随机串
+    storage_secret: str = "dev-only-change-me-storage"
+    upload_url_ttl_seconds: int = 900
+    playback_url_ttl_seconds: int = 300
+    recording_max_bytes: int = 50 * 1024 * 1024
+
+    # --- 实时视频（Cloud 签发短期 token，Edge 供流、客户端直连） ---
+    # Edge 供流地址；本地由 simulator/live_server.py 在 9100 端口模拟
+    live_stream_base_url: str = "http://127.0.0.1:9100"
+    # 预览 token 的 HMAC 密钥，生产必须通过环境变量注入强随机串，且与 Edge 一致
+    live_secret: str = "dev-only-change-me-live"
+    # 会话有效期（秒）：超时未接入或观看超时后自动置 TIMEOUT
+    live_session_ttl_seconds: int = 120
+    # 预览 token 有效期（秒）：略长于会话，避免起播瞬间过期
+    live_token_ttl_seconds: int = 180
+    # 后台超时扫描间隔（秒）
+    live_session_sweep_seconds: int = 15
+
+    # --- 通知与移动推送 ---
+    # mock：本地回环的 Mock 推送服务（默认）；接入真实服务商时替换 provider 适配层
+    push_provider: str = "mock"
+    push_mock_url: str = "http://127.0.0.1:8000/api/v1/mock-push"
+    # Mock 推送服务与云端之间的共享密钥（回执回调校验）
+    push_secret: str = "dev-only-change-me-push"
+    # 派发扫描间隔与失败重试策略
+    push_dispatch_interval_seconds: int = 2
+    push_max_attempts: int = 3
+    push_retry_backoff_seconds: int = 5
+    # Mock 服务商模拟「设备送达」的延迟（秒）
+    push_mock_delivery_delay_seconds: int = 2
+    # 免打扰时段按此本地时区判定（用户设置的是「几点到几点不推送」）
+    push_timezone: str = "Asia/Shanghai"
+    # Windows 未安装 tzdata 时 ZoneInfo 不可用，退回固定偏移（中国无夏令时）
+    push_utc_offset_hours: int = 8
+
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+
+settings = Settings()

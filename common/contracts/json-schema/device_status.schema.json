@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/device_status.schema.json",
+  "title": "DEVICE_STATUS",
+  "description": "设备主动上报状态变化。设备离线/故障与跌倒风险是两类独立信号。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "DEVICE_STATUS" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device_status", "reported_at"],
+      "properties": {
+        "device_status": { "$ref": "_common.schema.json#/$defs/device_status" },
+        "reason": { "type": "string", "maxLength": 256 },
+        "error_code": { "$ref": "_common.schema.json#/$defs/error_code" },
+        "reported_at": { "$ref": "_common.schema.json#/$defs/timestamp_ms" }
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+# 本机联调用覆盖文件：避开宿主 8000/443（8000 有本地后端、443 被 vmware-hostd 占用）
+# 启动：
+#   docker compose -p falljepa-local -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.local.yml up -d --build falljepa nginx
+# 访问：https://localhost:10443/（自签证书需手动信任）
+
+services:
+  falljepa:
+    # 本地覆盖配置，优先级高于 backend/.env.docker 中的同名项
+    env_file:
+      - backend/.env.local
+    ports:
+      - "127.0.0.1:18000:8000"
+
+  # 容器内 Edge 供流：nginx 同域反代 /edge/，避免 https 页面加载 http 视频被拦截
+  edge:
+    image: falljepa-cloud:1.0.0
+    container_name: falljepa-edge
+    restart: unless-stopped
+    command:
+      - python
+      - /app/simulator/live_server.py
+      - --host
+      - 0.0.0.0
+      - --port
+      - "9100"
+      - --secret
+      - dev-only-change-me-live
+      - --cloud-base-url
+      - http://falljepa:8000
+    volumes:
+      - ./simulator:/app/simulator
+
+  nginx:
+    ports:
+      - "10080:80"
+      - "10443:443"
+    environment:
+      # 本地 Edge 是 compose 内的 edge 服务
+      EDGE_UPSTREAM: "edge:9100"
+
+  certbot:
+    # 本地用自签证书，不启用自动续期容器
+    profiles:
+      - letsencrypt

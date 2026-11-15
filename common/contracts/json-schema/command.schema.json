@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/command.schema.json",
+  "title": "COMMAND",
+  "description": "云端下发到 Edge 的运维命令。非幂等命令重试必须复用同一 command_id，由设备侧去重执行。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "COMMAND" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command_id", "command_type", "issued_at", "expires_at"],
+      "properties": {
+        "command_id": {
+          "$ref": "_common.schema.json#/$defs/uuid",
+          "description": "命令唯一标识，重试时复用，设备侧据此幂等"
+        },
+        "command_type": {
+          "type": "string",
+          "enum": ["UPDATE_CONFIG", "RESTART_INFERENCE", "PING"]
+        },
+        "parameters": {
+          "type": "object",
+          "description": "按 command_type 定义的参数体，具体结构见对应文档"
+        },
+        "issued_at": { "$ref": "_common.schema.json#/$defs/timestamp_ms" },
+        "expires_at": {
+          "$ref": "_common.schema.json#/$defs/timestamp_ms",
+          "description": "超过该时刻设备不得再执行"
+        }
+      }
+    }
+  }
+}

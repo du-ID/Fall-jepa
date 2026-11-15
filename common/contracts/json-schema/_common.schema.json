@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/_common.schema.json",
+  "title": "Fall-JEPA Common Definitions",
+  "description": "所有 MQTT / WebSocket 消息共用的基础定义。枚举取值与 enums/enums.yaml 保持一致。",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "跨端实体统一使用 UUID，不得使用展示名作为标识"
+    },
+    "timestamp_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "UTC Unix 毫秒时间戳"
+    },
+    "protocol_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$",
+      "description": "协议主版本 1.x"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "risk": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "固定 [0,1] 浮点；禁止 91、91%、\"high\""
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": ["SAFE", "WARNING", "CRITICAL"]
+    },
+    "device_status": {
+      "type": "string",
+      "enum": ["ONLINE", "OFFLINE", "DEGRADED", "ERROR"]
+    },
+    "alarm_status": {
+      "type": "string",
+      "enum": ["NEW", "ASSIGNED", "ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED"]
+    },
+    "event_result": {
+      "type": "string",
+      "enum": [
+        "CONFIRMED_FALL",
+        "FALSE_ALARM",
+        "NEAR_FALL",
+        "NO_PERSON",
+        "DEVICE_ERROR",
+        "UNKNOWN"
+      ]
+    },
+    "message_type": {
+      "type": "string",
+      "enum": [
+        "HEARTBEAT",
+        "DEVICE_STATUS",
+        "TELEMETRY",
+        "RISK_UPDATE",
+        "EVENT_CREATED",
+        "ALARM_CREATED",
+        "COMMAND",
+        "COMMAND_RESULT",
+        "MODEL_UPDATE",
+        "UPDATE_RESULT"
+      ]
+    },
+    "execution_result": {
+      "type": "string",
+      "enum": ["SUCCESS", "FAILED"]
+    },
+    "error_code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$",
+      "description": "引用 errors/error_codes.yaml 中的 code"
+    },
+    "envelope": {
+      "type": "object",
+      "description": "统一消息信封",
+      "required": [
+        "protocol_version",
+        "message_id",
+        "message_type",
+        "device_id",
+        "trace_id",
+        "published_at",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "protocol_version": { "$ref": "#/$defs/protocol_version" },
+        "message_id": { "$ref": "#/$defs/uuid" },
+        "message_type": { "$ref": "#/$defs/message_type" },
+        "device_id": { "$ref": "#/$defs/uuid" },
+        "trace_id": { "$ref": "#/$defs/uuid" },
+        "published_at": { "$ref": "#/$defs/timestamp_ms" },
+        "payload": { "type": "object" }
+      }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/event.schema.json",
+  "title": "EVENT_CREATED",
+  "description": "Edge 侧已判定的事件。云端按 event_id 幂等入库；与云端从风险流派生的事件需去重，避免双重建单。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "EVENT_CREATED" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "camera_id", "risk", "risk_level", "model_version", "created_at"],
+      "properties": {
+        "event_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "resident_id": {
+          "$ref": "_common.schema.json#/$defs/uuid",
+          "description": "无法确认身份时允许缺省，由云端按房间关联补充"
+        },
+        "camera_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "room_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "risk": { "$ref": "_common.schema.json#/$defs/risk" },
+        "risk_level": { "$ref": "_common.schema.json#/$defs/risk_level" },
+        "model_version": { "$ref": "_common.schema.json#/$defs/semver" },
+        "created_at": {
+          "$ref": "_common.schema.json#/$defs/timestamp_ms",
+          "description": "事件发生时间；云端另存 received_at"
+        },
+        "video_expected": {
+          "type": "boolean",
+          "description": "Edge 是否计划上传对应事件录像"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falljepa.local/schemas/alarm.schema.json",
+  "title": "ALARM_CREATED",
+  "description": "云端按告警规则创建告警后，经 WebSocket 推送给 PC / Mobile 的消息。不是每条 RISK_UPDATE 都会产生告警。",
+  "allOf": [
+    { "$ref": "_common.schema.json#/$defs/envelope" },
+    {
+      "type": "object",
+      "properties": {
+        "message_type": { "const": "ALARM_CREATED" },
+        "payload": { "$ref": "#/$defs/payload" }
+      }
+    }
+  ],
+  "$defs": {
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alarm_id",
+        "event_id",
+        "camera_id",
+        "risk",
+        "risk_level",
+        "alarm_status",
+        "created_at"
+      ],
+      "properties": {
+        "alarm_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "event_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "resident_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "camera_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "room_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "organization_id": { "$ref": "_common.schema.json#/$defs/uuid" },
+        "risk": { "$ref": "_common.schema.json#/$defs/risk" },
+        "risk_level": { "$ref": "_common.schema.json#/$defs/risk_level" },
+        "alarm_status": { "$ref": "_common.schema.json#/$defs/alarm_status" },
+        "model_version": { "$ref": "_common.schema.json#/$defs/semver" },
+        "created_at": { "$ref": "_common.schema.json#/$defs/timestamp_ms" }
+      }
+    }
+  }
+}
