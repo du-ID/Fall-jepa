@@ -152,6 +152,7 @@ docker compose up -d --force-recreate falljepa
 - [ ] 超时未确认触发升级（机构管理员收到升级通知）
 - [ ] 多级升级：规则配置 `escalation_levels`，超时后逐级升级，通知目标角色随级别变化
 - [ ] 暂时无法处理：`POST /alarms/{id}/defer` 后延后期内不升级，`resume` 后恢复升级
+- [ ] 持续 N 秒：规则设置 `sustained_seconds`，持续高风险只生成一条 `SUSTAINED_RISK` 告警（无 `event_id`）
 
 ### 5.3 通知与推送
 

@@ -39,6 +39,7 @@ class AlarmRuleCreateRequest(BaseModel):
     risk_level: str
     min_risk: float = Field(default=0.0, ge=0, le=1)
     cooldown_seconds: int = Field(default=300, ge=0, le=86400)
+    sustained_seconds: int | None = Field(default=None, ge=0, le=3600)
     escalate_after_seconds: int | None = Field(default=120, ge=0, le=86400)
     escalate_to_role: str = "ORGANIZATION_ADMIN"
     escalation_levels: list[EscalationLevel] | None = Field(default=None, max_length=5)
@@ -51,6 +52,7 @@ class AlarmRuleUpdateRequest(BaseModel):
     risk_level: str | None = None
     min_risk: float | None = Field(default=None, ge=0, le=1)
     cooldown_seconds: int | None = Field(default=None, ge=0, le=86400)
+    sustained_seconds: int | None = Field(default=None, ge=0, le=3600)
     escalate_after_seconds: int | None = Field(default=None, ge=0, le=86400)
     escalate_to_role: str | None = None
     escalation_levels: list[EscalationLevel] | None = Field(default=None, max_length=5)
@@ -195,6 +197,7 @@ def create_alarm_rule(
             "risk_level": rule.risk_level,
             "min_risk": rule.min_risk,
             "cooldown_seconds": rule.cooldown_seconds,
+            "sustained_seconds": rule.sustained_seconds,
             "escalate_after_seconds": rule.escalate_after_seconds,
             "escalate_to_role": rule.escalate_to_role,
         },

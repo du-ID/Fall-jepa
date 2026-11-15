@@ -4,7 +4,7 @@
 MQTT/IoTDA 时复用同一套 handle_message，只需在传输层增加 MQTT 消费者。
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -185,12 +185,83 @@ def _risk_update(db: Session, msg: RiskUpdateMessage) -> dict:
         model_version=p.model_version,
         inferred_at=inferred_at,
     )
-    return {
+
+    effect = "risk_update"
+    pushes = []
+    device = db.get(models.Device, did)
+    rule, _fallback = match_rule(
+        db, device.organization_id if device else None, state.risk_level, p.risk
+    )
+    sustained = rule.sustained_seconds if rule is not None else None
+    if rule is not None and sustained and sustained > 0:
+        window_start = inferred_at - sustained * 1000
+        samples = (
+            db.query(models.RiskSample)
+            .filter(
+                models.RiskSample.device_id == did,
+                models.RiskSample.inferred_at >= window_start,
+            )
+            .all()
+        )
+        covered = (
+            len(samples) >= 2
+            and min(sample.risk for sample in samples) >= rule.min_risk
+            and (inferred_at - min(sample.inferred_at for sample in samples))
+            >= sustained * 1000
+        )
+        if covered:
+            since = now_utc() - timedelta(seconds=rule.cooldown_seconds or sustained)
+            duplicate = (
+                db.query(models.Alarm)
+                .filter(
+                    models.Alarm.device_id == did,
+                    models.Alarm.trigger_type == "SUSTAINED_RISK",
+                    models.Alarm.created_at >= since,
+                )
+                .first()
+            )
+            if duplicate is None:
+                alarm = models.Alarm(
+                    alarm_id=str(uuid.uuid4()),
+                    event_id=None,
+                    trigger_type="SUSTAINED_RISK",
+                    camera_id=state.camera_id,
+                    device_id=did,
+                    organization_id=device.organization_id if device else None,
+                    alarm_status="NEW",
+                    risk=max(sample.risk for sample in samples),
+                    risk_level=state.risk_level,
+                    created_at=now_utc(),
+                )
+                db.add(alarm)
+                db.add(
+                    models.AlarmAction(
+                        alarm_id=alarm.alarm_id,
+                        action="CREATED",
+                        occurred_at=alarm.created_at,
+                        detail=(
+                            f"rule={rule.name}; sustained={sustained}s; "
+                            f"samples={len(samples)}"
+                        ),
+                    )
+                )
+                notification_service.notify_alarm_created(
+                    db, alarm, resident_id=state.resident_id
+                )
+                pushes.append(
+                    {"type": "ALARM_CREATED", "data": alarm_dict(alarm, None)}
+                )
+                effect = "risk_update+sustained_alarm_created"
+
+    result = {
         "device_id": did,
-        "effect": "risk_update",
+        "effect": effect,
         "risk_level": state.risk_level,
         "sampled": sampled,
     }
+    if pushes:
+        result["_push"] = pushes
+    return result
 
 
 def _event_created(db: Session, msg: EventCreatedMessage) -> dict:

@@ -23,7 +23,9 @@ class MessageEnvelope(BaseModel):
 class AlarmCreatedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     alarm_id: UUID
-    event_id: UUID
+    event_id: UUID | None = None
+    # EVENT=事件触发；SUSTAINED_RISK=持续 N 秒高风险触发，无 event_id
+    trigger_type: Literal['EVENT', 'SUSTAINED_RISK'] | None = None
     resident_id: UUID | None = None
     camera_id: UUID
     room_id: UUID | None = None

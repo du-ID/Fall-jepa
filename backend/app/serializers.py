@@ -88,6 +88,8 @@ def alarm_dict(
     return {
         "alarm_id": alarm.alarm_id,
         "event_id": alarm.event_id,
+        "camera_id": alarm.camera_id or (event.camera_id if event else None),
+        "trigger_type": alarm.trigger_type,
         "device_id": alarm.device_id,
         "alarm_status": alarm.alarm_status,
         "risk": alarm.risk,
@@ -189,6 +191,7 @@ def alarm_rule_dict(rule: models.AlarmRule) -> dict:
         "risk_level": rule.risk_level,
         "min_risk": rule.min_risk,
         "cooldown_seconds": rule.cooldown_seconds,
+        "sustained_seconds": rule.sustained_seconds,
         "escalate_after_seconds": rule.escalate_after_seconds,
         "escalate_to_role": rule.escalate_to_role,
         "escalation_levels": rule.escalation_levels or [],

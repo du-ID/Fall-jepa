@@ -205,7 +205,9 @@ class Alarm(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     alarm_id: Mapped[str] = mapped_column(String(36), unique=True, default=_uuid)
-    event_id: Mapped[str] = mapped_column(String(36))
+    event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    camera_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    trigger_type: Mapped[str] = mapped_column(String(16), default="EVENT", index=True)
     device_id: Mapped[str] = mapped_column(String(36))
     organization_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     alarm_status: Mapped[str] = mapped_column(String(16), default="NEW")
@@ -259,6 +261,8 @@ class AlarmRule(Base):
     risk_level: Mapped[str] = mapped_column(String(16))  # WARNING / CRITICAL
     min_risk: Mapped[float] = mapped_column(Float, default=0.0)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, default=300)
+    # 持续风险窗口：最近 N 秒采样均达到 min_risk 时创建无事件告警；None/0 关闭
+    sustained_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     escalate_after_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     escalate_to_role: Mapped[str] = mapped_column(String(32), default="ORGANIZATION_ADMIN")
     # 多级升级：[{after_seconds, target_role}]，为空时沿用上面的单级字段
