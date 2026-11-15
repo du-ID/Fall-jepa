@@ -212,3 +212,82 @@ def update_user(
         request=request,
     )
     return ok(user_dict(target))
+
+class ResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_password: str
+
+
+class TransferOrganizationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    organization_id: str
+
+
+@router.post("/{user_id}/reset-password")
+def reset_user_password(
+    user_id: str,
+    body: ResetPasswordRequest,
+    request: Request,
+    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """管理员重置本组织员工密码；旧密码与全部 Refresh Token 立即失效。"""
+    target = _get_visible_user(db, user, user_id)
+    _validate_password(body.new_password)
+    target.password_hash = hash_password(body.new_password)
+    db.commit()
+    revoke_all_refresh_tokens(db, target.user_id)
+    record(
+        action="user.reset_password",
+        actor_user_id=user.user_id,
+        actor_role=user.role,
+        organization_id=target.organization_id,
+        resource_type="user",
+        resource_id=target.user_id,
+        detail={"username": target.username},
+        request=request,
+    )
+    return ok({"user_id": target.user_id})
+
+
+@router.post("/{user_id}/transfer-organization")
+def transfer_user_organization(
+    user_id: str,
+    body: TransferOrganizationRequest,
+    request: Request,
+    user: User = Depends(require_roles(SYSTEM_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """系统管理员跨组织迁移员工账号；家属需先撤销照护关系。"""
+    target = db.get(models.User, user_id)
+    if target is None:
+        raise AppError(404, "USER_NOT_FOUND", "用户不存在")
+    if target.user_id == user.user_id:
+        raise AppError(409, "USER_SELF_TRANSFER", "不能迁移自己的账号")
+    if target.role in {SYSTEM_ADMIN, FAMILY}:
+        raise AppError(
+            409,
+            "USER_TRANSFER_NOT_ALLOWED",
+            "系统管理员与家属账号不支持直接迁移",
+        )
+    if db.get(models.Organization, body.organization_id) is None:
+        raise AppError(404, "ORGANIZATION_NOT_FOUND", "机构不存在")
+
+    previous = target.organization_id
+    if previous == body.organization_id:
+        return ok(user_dict(target))
+
+    target.organization_id = body.organization_id
+    db.commit()
+    revoke_all_refresh_tokens(db, target.user_id)
+    record(
+        action="user.transfer_organization",
+        actor_user_id=user.user_id,
+        actor_role=user.role,
+        organization_id=body.organization_id,
+        resource_type="user",
+        resource_id=target.user_id,
+        detail={"from": previous, "to": body.organization_id},
+        request=request,
+    )
+    return ok(user_dict(target))

@@ -12,7 +12,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -471,5 +471,53 @@ def my_bindings(
                 }
                 for r in rows
             ]
+        }
+    )
+
+class RevokeRelationshipRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str | None = Field(default=None, max_length=256)
+
+
+@router.post("/family/relationships/{relationship_id}/revoke")
+def revoke_relationship(
+    relationship_id: str,
+    body: RevokeRelationshipRequest,
+    request: Request,
+    user: User = Depends(require_roles(SYSTEM_ADMIN, ORGANIZATION_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """撤销家属与住户的照护关系；撤销后家属立即失去该住户的数据范围。"""
+    relationship = db.get(models.CareRelationship, relationship_id)
+    scope = visible_organization(user)
+    if relationship is None or (
+        scope is not None and relationship.organization_id != scope
+    ):
+        raise AppError(404, "CARE_RELATIONSHIP_NOT_FOUND", "照护关系不存在")
+    if relationship.status == "REVOKED":
+        return ok({"relationship_id": relationship_id, "status": "REVOKED"})
+
+    relationship.status = "REVOKED"
+    db.commit()
+    record(
+        action="care_relationship.revoke",
+        actor_user_id=user.user_id,
+        actor_role=user.role,
+        organization_id=relationship.organization_id,
+        resource_type="care_relationship",
+        resource_id=relationship.relationship_id,
+        detail={
+            "user_id": relationship.user_id,
+            "resident_id": relationship.resident_id,
+            "reason": body.reason,
+        },
+        request=request,
+    )
+    return ok(
+        {
+            "relationship_id": relationship.relationship_id,
+            "user_id": relationship.user_id,
+            "resident_id": relationship.resident_id,
+            "status": "REVOKED",
         }
     )
