@@ -147,6 +147,8 @@ docker compose up -d --force-recreate falljepa
 - [ ] 提交 `EVENT_CREATED` 后事件落库，CRITICAL 事件生成告警
 - [ ] 告警处置链：assign → acknowledge → in_progress → resolve
 - [ ] 超时未确认触发升级（机构管理员收到升级通知）
+- [ ] 多级升级：规则配置 `escalation_levels`，超时后逐级升级，通知目标角色随级别变化
+- [ ] 暂时无法处理：`POST /alarms/{id}/defer` 后延后期内不升级，`resume` 后恢复升级
 
 ### 5.3 通知与推送
 

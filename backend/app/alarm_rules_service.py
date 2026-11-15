@@ -7,6 +7,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from . import models, notification_service
@@ -83,7 +84,10 @@ def _escalation_rule(db: Session, alarm: models.Alarm) -> models.AlarmRule | Non
         .filter(
             models.AlarmRule.organization_id == alarm.organization_id,
             models.AlarmRule.status == "ACTIVE",
-            models.AlarmRule.escalate_after_seconds.isnot(None),
+            or_(
+                models.AlarmRule.escalate_after_seconds.isnot(None),
+                models.AlarmRule.escalation_levels.isnot(None),
+            ),
         )
         .all()
     )
@@ -113,25 +117,51 @@ def _event_room_names(db: Session, alarms: list[models.Alarm]) -> dict[str, str 
     }
 
 
-def sweep_escalations(db: Session, now: datetime | None = None) -> list[models.Alarm]:
-    """扫描超时未确认的告警并升级一次，返回本次被升级的告警。
+def escalation_levels_of(rule: models.AlarmRule | None) -> list[dict]:
+    """把规则解析为按时间排序的升级级别；兼容旧的单级字段。"""
+    if rule is None:
+        return []
+    levels = rule.escalation_levels or []
+    if isinstance(levels, list) and levels:
+        cleaned = [
+            {
+                "after_seconds": int(level.get("after_seconds") or 0),
+                "target_role": str(level.get("target_role") or "ORGANIZATION_ADMIN"),
+            }
+            for level in levels
+            if isinstance(level, dict)
+        ]
+        return sorted(cleaned, key=lambda item: item["after_seconds"])
+    if rule.escalate_after_seconds is not None:
+        return [
+            {
+                "after_seconds": int(rule.escalate_after_seconds),
+                "target_role": rule.escalate_to_role or "ORGANIZATION_ADMIN",
+            }
+        ]
+    return []
 
-    P0 每个告警只升级一级：升级目标由升级策略的 escalate_to_role 决定，
-    后续多级升级策略在 S3 扩展。
+
+def sweep_escalations(db: Session, now: datetime | None = None) -> list[models.Alarm]:
+    """扫描超时未确认的告警并升级一级；支持多级升级与延后处理。
+
+    每轮最多升级一级，避免同一轮跨级跳转；下一轮扫描再继续升级。
+    延后未到期的告警跳过，到期后按原 created_at 计算升级时限。
     """
     now = now or _now()
-    escalated_ids = {
-        row[0]
-        for row in db.query(models.AlarmAction.alarm_id)
+    escalated_counts: dict[str, int] = {}
+    for (alarm_id,) in (
+        db.query(models.AlarmAction.alarm_id)
         .filter(models.AlarmAction.action == ESCALATION_ACTION)
         .all()
-    }
+    ):
+        escalated_counts[alarm_id] = escalated_counts.get(alarm_id, 0) + 1
+
     candidates = (
         db.query(models.Alarm)
         .filter(models.Alarm.alarm_status.in_(("NEW", "ASSIGNED")))
         .all()
     )
-    candidates = [alarm for alarm in candidates if alarm.alarm_id not in escalated_ids]
     if not candidates:
         return []
 
@@ -143,30 +173,41 @@ def sweep_escalations(db: Session, now: datetime | None = None) -> list[models.A
         .all()
     }
 
-    escalated: list[models.Alarm] = []
-    rule_cache: dict[tuple[str, str], models.AlarmRule | None] = {}
+    escalated: list[tuple[models.Alarm, int]] = []
+    level_cache: dict[tuple[str, str], list[dict]] = {}
     for alarm in candidates:
+        if alarm.deferred_until is not None:
+            deferred_until = alarm.deferred_until
+            if deferred_until.tzinfo is None:
+                deferred_until = deferred_until.replace(tzinfo=timezone.utc)
+            if now < deferred_until:
+                continue
+
         key = (alarm.organization_id or "", alarm.risk_level)
-        if key not in rule_cache:
-            rule_cache[key] = _escalation_rule(db, alarm)
-        rule = rule_cache[key]
-        if rule is None or rule.escalate_after_seconds is None:
+        if key not in level_cache:
+            level_cache[key] = escalation_levels_of(_escalation_rule(db, alarm))
+        levels = level_cache[key]
+
+        level_index = escalated_counts.get(alarm.alarm_id, 0)
+        if level_index >= len(levels):
             continue
+        level = levels[level_index]
 
         created_at = alarm.created_at
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=timezone.utc)
         elapsed = int((now - created_at).total_seconds())
-        if elapsed < rule.escalate_after_seconds:
+        if elapsed < level["after_seconds"]:
             continue
 
+        target_role = level["target_role"]
         db.add(
             models.AlarmAction(
                 alarm_id=alarm.alarm_id,
                 action=ESCALATION_ACTION,
                 occurred_at=now,
                 detail=(
-                    f"rule={rule.name}; target_role={rule.escalate_to_role}; "
+                    f"level={level_index + 1}; target_role={target_role}; "
                     f"after={elapsed}s"
                 ),
             )
@@ -178,8 +219,8 @@ def sweep_escalations(db: Session, now: datetime | None = None) -> list[models.A
             resource_type="alarm",
             resource_id=alarm.alarm_id,
             detail={
-                "rule_id": rule.rule_id,
-                "target_role": rule.escalate_to_role,
+                "level": level_index + 1,
+                "target_role": target_role,
                 "elapsed_seconds": elapsed,
             },
         )
@@ -188,17 +229,17 @@ def sweep_escalations(db: Session, now: datetime | None = None) -> list[models.A
         notification_service.notify_alarm_escalated(
             db,
             alarm,
-            target_role=rule.escalate_to_role,
+            target_role=target_role,
             room_name=room_names.get(alarm.event_id),
             resident_id=event.resident_id if event is not None else None,
         )
-        escalated.append(alarm)
+        escalated.append((alarm, level_index + 1))
 
     if not escalated:
         return []
 
     db.commit()
-    for alarm in escalated:
+    for alarm, level_number in escalated:
         event = events.get(alarm.event_id)
         bus.publish(
             {
@@ -207,12 +248,12 @@ def sweep_escalations(db: Session, now: datetime | None = None) -> list[models.A
                     alarm,
                     event,
                     room_names.get(alarm.event_id),
-                    escalation_level=1,
+                    escalation_level=level_number,
                     escalated_at=to_ms(now),
                 ),
             }
         )
-    return escalated
+    return [alarm for alarm, _ in escalated]
 
 
 async def escalation_loop() -> None:

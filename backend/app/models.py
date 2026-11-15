@@ -214,6 +214,9 @@ class Alarm(Base):
     assignee_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     result: Mapped[str | None] = mapped_column(String(32), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    # 暂时无法处理：延后到期前暂停升级，状态机本身不新增状态
+    deferred_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    defer_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -258,6 +261,8 @@ class AlarmRule(Base):
     cooldown_seconds: Mapped[int] = mapped_column(Integer, default=300)
     escalate_after_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     escalate_to_role: Mapped[str] = mapped_column(String(32), default="ORGANIZATION_ADMIN")
+    # 多级升级：[{after_seconds, target_role}]，为空时沿用上面的单级字段
+    escalation_levels: Mapped[list | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

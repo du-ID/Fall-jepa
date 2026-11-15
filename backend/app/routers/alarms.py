@@ -5,10 +5,10 @@ NEW -> ASSIGNED -> ACKNOWLEDGED -> IN_PROGRESS -> RESOLVED
 Assign（抢单/指派）与 On My Way 同映射 ASSIGNED。
 重复点击按幂等处理：已到达目标状态的动作返回当前结果，不再改状态或重复记账。
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -54,6 +54,13 @@ class ResolveAlarmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     result: str
     notes: str | None = None
+
+
+class DeferAlarmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1, max_length=256)
+    # UTC 毫秒；不传默认 30 分钟
+    deferred_until: int | None = None
 
 
 def _now() -> datetime:
@@ -403,3 +410,64 @@ def resolve_alarm(
     _publish(alarm, event, "RESOLVED")
     _audit_action(user, alarm, "alarm.resolve", request, {"result": alarm.result})
     return _detail_response(db, alarm)
+
+@router.post("/{alarm_id}/defer")
+def defer_alarm(
+    alarm_id: str,
+    body: DeferAlarmRequest,
+    request: Request,
+    user: User = Depends(require_roles(*ALARM_ACTION_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """暂时无法处理：不改状态机，在到期前暂停升级。"""
+    alarm = _load_alarm(db, alarm_id, user)
+    _ensure_handler(user, alarm)
+    if alarm.alarm_status == "RESOLVED":
+        raise AppError(409, "ALARM_ALREADY_RESOLVED", "告警已关闭")
+
+    now = _now()
+    if body.deferred_until is None:
+        deferred_until = now + timedelta(minutes=30)
+    else:
+        deferred_until = datetime.fromtimestamp(
+            body.deferred_until / 1000, timezone.utc
+        )
+    if deferred_until <= now:
+        raise AppError(422, "COMMON_VALIDATION_FAILED", "延后时间必须晚于当前时间")
+
+    alarm.deferred_until = deferred_until
+    alarm.defer_reason = body.reason
+    _record_action(db, alarm, "DEFERRED", user, detail=body.reason)
+    db.commit()
+
+    event = _event_of(db, alarm)
+    _publish(alarm, event, "DEFERRED")
+    _audit_action(
+        user,
+        alarm,
+        "alarm.defer",
+        request,
+        {"deferred_until": to_ms(deferred_until), "reason": body.reason},
+    )
+    return ok(alarm_dict(alarm, event, _room_name_of(db, event)))
+
+
+@router.post("/{alarm_id}/resume")
+def resume_alarm(
+    alarm_id: str,
+    request: Request,
+    user: User = Depends(require_roles(*ALARM_ACTION_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """取消延后，恢复正常升级判定。"""
+    alarm = _load_alarm(db, alarm_id, user)
+    _ensure_handler(user, alarm)
+    alarm.deferred_until = None
+    alarm.defer_reason = None
+    _record_action(db, alarm, "RESUMED", user)
+    db.commit()
+
+    event = _event_of(db, alarm)
+    _publish(alarm, event, "RESUMED")
+    _audit_action(user, alarm, "alarm.resume", request)
+    return ok(alarm_dict(alarm, event, _room_name_of(db, event)))

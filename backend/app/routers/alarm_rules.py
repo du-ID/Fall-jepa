@@ -26,6 +26,12 @@ ESCALATE_ROLES = {"ORGANIZATION_ADMIN", "SYSTEM_ADMIN"}
 STATUSES = {"ACTIVE", "INACTIVE"}
 
 
+class EscalationLevel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    after_seconds: int = Field(ge=0, le=86400)
+    target_role: str = "ORGANIZATION_ADMIN"
+
+
 class AlarmRuleCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=64)
@@ -35,6 +41,7 @@ class AlarmRuleCreateRequest(BaseModel):
     cooldown_seconds: int = Field(default=300, ge=0, le=86400)
     escalate_after_seconds: int | None = Field(default=120, ge=0, le=86400)
     escalate_to_role: str = "ORGANIZATION_ADMIN"
+    escalation_levels: list[EscalationLevel] | None = Field(default=None, max_length=5)
     status: str = "ACTIVE"
 
 
@@ -46,6 +53,7 @@ class AlarmRuleUpdateRequest(BaseModel):
     cooldown_seconds: int | None = Field(default=None, ge=0, le=86400)
     escalate_after_seconds: int | None = Field(default=None, ge=0, le=86400)
     escalate_to_role: str | None = None
+    escalation_levels: list[EscalationLevel] | None = Field(default=None, max_length=5)
     status: str | None = None
 
 
@@ -60,6 +68,21 @@ def _validate_fields(changes: dict) -> None:
             "COMMON_VALIDATION_FAILED",
             "升级角色取值不合法，可选值：ORGANIZATION_ADMIN / SYSTEM_ADMIN",
         )
+    levels = changes.get("escalation_levels")
+    if levels is not None:
+        last_after = -1
+        for level in levels:
+            role = level.get("target_role")
+            if role not in ESCALATE_ROLES:
+                raise AppError(
+                    422,
+                    "COMMON_VALIDATION_FAILED",
+                    "升级角色取值不合法，可选值：ORGANIZATION_ADMIN / SYSTEM_ADMIN",
+                )
+            after = int(level.get("after_seconds") or 0)
+            if after < last_after:
+                raise AppError(422, "COMMON_VALIDATION_FAILED", "升级时限必须按级别递增")
+            last_after = after
 
 
 def _ensure_name_free(
