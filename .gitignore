@@ -16,6 +16,9 @@ backend/.env.docker
 backend/.env.local
 
 # --- 运行时数据 ---
+*.db
+*.db-wal
+*.db-shm
 backend/falljepa.db
 backend/falljepa.db-wal
 backend/falljepa.db-shm

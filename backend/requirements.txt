@@ -13,3 +13,5 @@ pillow==11.3.0
 
 # 切 PostgreSQL 时启用
 # psycopg[binary]>=3.2
+# 数据库迁移
+alembic==1.20.1

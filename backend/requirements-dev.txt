@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# 测试（仅本地/CI 使用，生产镜像不安装）
+pytest==9.2.0

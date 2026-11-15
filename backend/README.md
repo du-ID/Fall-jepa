@@ -622,3 +622,27 @@ Edge 生成事件录像
 - 点击通知后 `CLICKED` 且 `read=true`，未读数 1→0，`read-all` 同样生效；
   移动端模拟器可收到新通知并自动点击（日志「收到 CRITICAL …」→「已点击并已读」）；
 - 跨用户读取他人通知返回 404；设备离线同一小时内仅 1 条通知（去重生效）。
+## 测试
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+最小回归覆盖：认证 / RBAC / 跨组织 404、摄入幂等与风险乱序、告警状态机（顺序 / 跳级 / 幂等）、
+通知 Outbox（无 Token 降级、投递聚合、回执幂等、静音）、App 灰度与强制更新、OTA 状态聚合与超时结算。
+测试库按进程隔离（`test_falljepa_<pid>.db`），每个用例重建 schema 并 seed 演示账号。
+
+## 数据库迁移（Alembic）
+
+```bash
+cd backend
+alembic upgrade head                      # 新库建表 / 已有库升级
+alembic revision --autogenerate -m "..."  # 修改 models 后生成迁移
+```
+
+- `alembic.ini` 不写数据库 URL，`migrations/env.py` 从 `app.config.settings` 读取 `DATABASE_URL`。
+- 已有数据的旧库首次接入：先 `alembic stamp head` 标记基线，再执行 upgrade。
+- 应用启动仍保留 `create_all` 作为开发期兜底；生产新增字段请走迁移，不要依赖
+  `ensure_legacy_columns()`。

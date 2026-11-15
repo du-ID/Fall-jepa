@@ -429,6 +429,8 @@ def _dispatch_once(limit: int = 20) -> int:
         )
         for item in pending:
             _materialize(db, item, now)
+        # session 关闭了 autoflush：物化出的投递行需要显式 flush，才能在本轮 due 查询中可见
+        db.flush()
 
         # 2) 逐台发送到期投递：
         #    PENDING 且未安排重试，或 FAILED 且重试时间已到；
