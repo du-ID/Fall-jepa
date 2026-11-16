@@ -356,7 +356,7 @@ cp .env.production.example .env
 # 编辑 .env：
 #   DOMAIN=1.92.100.248
 #   EDGE_UPSTREAM=<Edge 公网IP:9100>
-#   FALLJEPA_IMAGE=swr.cn-north-4.myhuaweicloud.com/<组织>/falljepa-cloud:1.0.0   # 走 §14 时填
+#   FALLJEPA_IMAGE=swr.cn-north-4.myhuaweicloud.com/falljepa/falljepa-cloud:1.0.0   # 走 §14 时填
 ```
 
 `backend/.env.docker` 只改一行：
@@ -439,9 +439,10 @@ docker compose up -d
 
 ### 14.1 前置
 
-1. SWR 控制台创建**组织**（如 `falljepa`）；
-2. 在该组织下创建**私有仓库** `falljepa-cloud`；
-3. 确认区域，本清单默认 `cn-north-4`（华北-北京四），需与服务器一致。
+1. SWR 控制台创建**组织** `falljepa`（已创建；组织名不可改，大小写敏感）；
+2. **不需要手动创建镜像仓库**：新版控制台已无"创建镜像仓库"按钮，客户端 push 时仓库不存在会自动创建。
+   若 push 返回 `denied`，在「我的镜像」页点「客户端上传」，按弹窗引导走一次即可。
+3. 确认区域与服务器一致：`cn-north-4`（华北-北京四）。
 
 ### 14.2 本地构建并推送
 
