@@ -192,6 +192,7 @@ bash scripts/ci.sh
 - [ ] `generate.py` 后无产物差异
 - [ ] pytest 全绿
 - [ ] `alembic upgrade head` 通过
+- [ ] 初始库 → `python -m app.migrate` → 新列校验通过（重复执行幂等）
 
 ---
 
