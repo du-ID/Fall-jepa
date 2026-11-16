@@ -36,6 +36,14 @@ if [ -z "$ORG" ]; then
     exit 1
 fi
 
+# 控制台给的是 "docker login -u <user> -p <token> <registry>"，整段复制时
+# 常把仓库地址一起塞进密码；这里只保留第一个空格前的 token。
+RAW_PASSWORD="${SWR_PASSWORD:-}"
+SWR_PASSWORD=$(printf '%s' "$RAW_PASSWORD" | awk '{print $1}')
+if [ "$SWR_PASSWORD" != "$RAW_PASSWORD" ]; then
+    echo "提示：SWR_PASSWORD 含空格后的多余内容，已忽略，仅保留 token"
+fi
+
 if [ -n "${SWR_USER:-}" ] && [ -n "${SWR_PASSWORD:-}" ]; then
     echo "登录 SWR：$HOST"
     printf '%s' "$SWR_PASSWORD" | docker login -u "$SWR_USER" --password-stdin "$HOST"
