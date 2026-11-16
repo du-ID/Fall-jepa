@@ -459,13 +459,22 @@ SWR_ORG=falljepa TAG=1.0.0 sh deploy/push-swr.sh
 
 ### 14.3 服务器侧拉取并启动
 
+私有仓库必须先登录，且**必须用「长期有效登录指令」**——临时指令最长 24 小时，
+过期后 `pull` 直接 `denied`，演示当天才发现会误事：
+
+```bash
+# 一次性登录，凭据保存在 ~/.docker/config.json
+docker login -u cn-north-4@<AK前缀> -p <长期登录密钥> swr.cn-north-4.myhuaweicloud.com
+```
+
 ```bash
 cd /opt/falljepa
 # .env 增加一行：
 #   FALLJEPA_IMAGE=swr.cn-north-4.myhuaweicloud.com/falljepa/falljepa-cloud:1.0.0
 
+export COMPOSE_FILE=docker-compose.yml:docker-compose.ip.yml
 docker compose pull falljepa
-docker compose -f docker-compose.yml -f docker-compose.ip.yml up -d --no-build
+docker compose up -d --no-build
 ```
 
 `--no-build` 保证不会因为 `build: .` 在服务器上重新构建。
