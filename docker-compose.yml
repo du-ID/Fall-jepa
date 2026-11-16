@@ -1,7 +1,10 @@
 services:
   falljepa:
     build: .
-    image: falljepa-cloud:1.0.0
+    # 允许服务器用 SWR 镜像启动（不本地构建）：
+    #   .env 里设 FALLJEPA_IMAGE=swr.<region>.myhuaweicloud.com/<组织>/falljepa-cloud:<tag>
+    #   然后 docker compose pull falljepa && docker compose up -d --no-build
+    image: ${FALLJEPA_IMAGE:-falljepa-cloud:1.0.0}
     container_name: falljepa-cloud
     restart: unless-stopped
     init: true
