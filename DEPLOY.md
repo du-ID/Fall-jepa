@@ -17,6 +17,9 @@
 | 邮箱 | 用于 Let's Encrypt 到期通知 |
 | 代码 | 本仓库（含 `Dockerfile`、`docker-compose*.yml`、`deploy/`） |
 
+> 没有域名或未完成 ICP 备案：跳过 §3，直接看 **§13 纯 IP 过渡部署**。
+> 服务器内存/带宽吃紧：镜像不要在本机构建，看 **§14 SWR 内网分发**。
+
 ---
 
 ## 1. 服务器初始化
@@ -329,3 +332,147 @@ docker compose ps
 - [ ] `APP_INSTALL_RETENTION_DAYS`（默认 365）：清理按天安装聚合，避免明细无限增长
 - [ ] 清理任务随 `history_cleanup_loop` 运行（默认每小时），失败只记录日志，不影响主流程
 - [ ] 外部监控建议：Prometheus 抓取 `/metrics`，至少配置在线设备骤降、通知失败数 > 0、告警未处置堆积三类告警
+---
+
+## 13. 纯 IP 过渡部署（无域名 / 无 ICP 备案）
+
+适用：服务器在中国大陆且 80/443 尚未备案，但需要先完成部署与内部验收。
+与 §3 的 Let's Encrypt 流程互斥：本方案不碰 80 端口，也不需要域名。
+
+### 13.1 与域名方案的差异
+
+| 项 | 域名方案（§2 / §3） | 纯 IP 方案（本节） |
+|---|---|---|
+| 对外端口 | 80 + 443 | 仅 8443 |
+| 证书 | Let's Encrypt 正式证书 | 自签证书（浏览器需信任一次） |
+| certbot | 常驻自动续期 | 不启动（`profiles: letsencrypt`） |
+| `.env` 的 `DOMAIN` | 域名 | 公网 IP |
+
+### 13.2 准备 `/opt/falljepa/.env`
+
+```bash
+cd /opt/falljepa
+cp .env.production.example .env
+# 编辑 .env：
+#   DOMAIN=1.92.100.248
+#   EDGE_UPSTREAM=<Edge 公网IP:9100>
+#   FALLJEPA_IMAGE=swr.cn-north-4.myhuaweicloud.com/<组织>/falljepa-cloud:1.0.0   # 走 §14 时填
+```
+
+`backend/.env.docker` 只改一行：
+
+```bash
+LIVE_STREAM_BASE_URL=https://1.92.100.248:8443/edge
+```
+
+### 13.3 生成自签证书
+
+```bash
+PROJECT=falljepa DOMAIN=1.92.100.248 sh deploy/init-selfsigned-cert.sh
+```
+
+脚本会生成带 `subjectAltName` 的证书（IP 场景为 `IP:1.92.100.248`），写入 compose 卷
+`falljepa_letsencrypt`。**不要手写 `-subj /CN=<IP>`**：只有 CN、没有 SAN 的证书会被
+Chrome/Edge 直接拒绝，连"继续访问"都没有。
+
+重建已存在的证书：`FORCE=1` 再执行一次。
+
+### 13.4 启动
+
+```bash
+cd /opt/falljepa
+# 让后续所有 docker compose 命令都使用 IP 模式的两个文件
+export COMPOSE_FILE=docker-compose.yml:docker-compose.ip.yml
+
+# 已按 §14 推送到 SWR 并设置好 FALLJEPA_IMAGE（推荐，不在服务器构建）：
+docker compose pull falljepa
+docker compose up -d --no-build
+
+# 若要在服务器本地构建（内存充足时才这么做）：
+# docker compose up -d --build
+```
+
+注意：`COMPOSE_FILE` 显式指定后，`docker-compose.override.yml` **不再自动叠加**，
+因此 `docker-compose.ip.yml` 里完整声明了 nginx 与 certbot，而不是只写差异。
+重开 Shell 后需要重新 export。
+
+### 13.5 验收
+
+```bash
+docker compose ps
+docker compose exec nginx nginx -t
+curl -kI https://1.92.100.248:8443/health
+```
+
+浏览器打开 `https://1.92.100.248:8443/`，走「高级 → 继续前往」。
+
+### 13.6 消除证书告警（可选，演示加分）
+
+```bash
+docker run --rm --entrypoint cat -v falljepa_letsencrypt:/etc/letsencrypt \
+  certbot/certbot /etc/letsencrypt/live/1.92.100.248/fullchain.pem > falljepa-selfsigned.crt
+```
+
+把 `falljepa-selfsigned.crt` 导入演示电脑/手机的受信任根证书列表。
+证书带 `CA:TRUE`，可作为信任锚。移动端 App 联调时，Android 还需在
+`network_security_config` 中信任该证书，否则请求会被系统拦断。
+
+### 13.7 备案通过后切回域名方案
+
+数据卷不变，无需迁移：
+
+```bash
+docker compose down
+unset COMPOSE_FILE          # 切回域名模式，恢复默认文件集（含 override.yml）
+# 1) .env 的 DOMAIN 改成域名
+# 2) 按 §3 执行 init-letsencrypt.sh
+# 3) 用默认 override（80/443）启动
+docker compose up -d
+```
+
+---
+
+## 14. 镜像构建与 SWR 内网分发
+
+适用：服务器内存小（2C2G，`docker build` 有 OOM 风险）或公网带宽小（2Mbit，scp 镜像要传半小时）。
+做法：本地构建 → 推华为云 SWR → 服务器同区域内网拉取，两个瓶颈一次绕开。
+
+### 14.1 前置
+
+1. SWR 控制台创建**组织**（如 `falljepa`）；
+2. 在该组织下创建**私有仓库** `falljepa-cloud`；
+3. 确认区域，本清单默认 `cn-north-4`（华北-北京四），需与服务器一致。
+
+### 14.2 本地构建并推送
+
+```bash
+# 可选：脚本内自动登录（凭据来自 SWR「获取长期有效登录指令」）
+export SWR_USER='cn-north-4@<AK>'
+export SWR_PASSWORD='<登录密钥>'
+# 未提供时脚本假定已执行 docker login swr.cn-north-4.myhuaweicloud.com
+
+SWR_ORG=falljepa TAG=1.0.0 sh deploy/push-swr.sh
+```
+
+脚本执行 `docker build --platform linux/amd64` 后 push，并打印服务器侧命令。
+
+### 14.3 服务器侧拉取并启动
+
+```bash
+cd /opt/falljepa
+# .env 增加一行：
+#   FALLJEPA_IMAGE=swr.cn-north-4.myhuaweicloud.com/falljepa/falljepa-cloud:1.0.0
+
+docker compose pull falljepa
+docker compose -f docker-compose.yml -f docker-compose.ip.yml up -d --no-build
+```
+
+`--no-build` 保证不会因为 `build: .` 在服务器上重新构建。
+
+### 14.4 注意事项
+
+- 只有 `falljepa` 服务走 SWR；`nginx` / `certbot` 仍从 Docker Hub 拉取。
+  服务器无法直连 Docker Hub 时，先配 `/etc/docker/daemon.json` 的 `registry-mirrors`，
+  或把这两个镜像也同步一份到 SWR。
+- 发布新版本：本地换 `TAG` 重新 push → 改 `.env` 的 `FALLJEPA_IMAGE` → `pull` + `up -d --no-build`。
+- 同区域 SWR 拉取走内网，不占 2Mbit 公网带宽；跨区域仍走公网。
