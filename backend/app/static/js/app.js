@@ -178,9 +178,9 @@
   }
 
   function initTheme() {
-    var saved = "dark";
-    try { saved = localStorage.getItem(THEME_KEY) || "dark"; } catch (e) {}
-    applyTheme(saved === "light" ? "light" : "dark");
+    var saved = "light";
+    try { saved = localStorage.getItem(THEME_KEY) || "light"; } catch (e) {}
+    applyTheme(saved === "dark" ? "dark" : "light");
   }
 
   function toggleTheme() {

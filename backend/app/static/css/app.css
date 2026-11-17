@@ -1,4 +1,21 @@
   :root{
+    /* 华为云控制台风格：浅色商务底色 + 交互蓝 + 品牌红 */
+    --bg:#f5f7fa; --bg-2:#eef1f6; --panel:#ffffff; --panel-2:#f7f9fc;
+    --line:#e5e9f2; --line-2:#d8dee9;
+    --txt:#252b3a; --muted:#5c6b80; --muted-2:#8a95a5;
+    --accent:#0067b8; --accent-2:#005a9e;
+    --ok:#1f9d55; --warn:#d97706; --bad:#c7000b; --violet:#6b4fbb;
+    --surface:#f7f9fc; --table-head:#fafbfc;
+    --row-line:#eef1f5; --row-hover:#f2f7ff;
+    --sidebar-bg:#ffffff;
+    --card-grad:#ffffff;
+    --panel-grad:#ffffff;
+    --login-grad:#ffffff;
+    --modal-grad:#ffffff;
+    --toast-bg:#ffffff; --overlay:rgba(37,43,58,.45); --close-hover:rgba(37,43,58,.06);
+    --radius:4px; --shadow:0 2px 8px rgba(37,43,58,.10);
+  }
+  html[data-theme="dark"]{
     --bg:#060c16; --bg-2:#0a1424; --panel:#0f1b2d; --panel-2:#14233a;
     --line:#1d2f4a; --line-2:#27405f;
     --txt:#e8eef9; --muted:#8ba1bf; --muted-2:#647a98;
@@ -12,39 +29,21 @@
     --login-grad:linear-gradient(180deg, rgba(20,35,58,.96), rgba(12,23,39,.96));
     --modal-grad:linear-gradient(180deg,#13223a,#0d192b);
     --toast-bg:#122139; --overlay:rgba(3,8,16,.72); --close-hover:rgba(255,255,255,.06);
-    --radius:14px; --shadow:0 18px 40px rgba(0,0,0,.45);
-  }
-  html[data-theme="light"]{
-    --bg:#eef3fa; --bg-2:#f7fafd; --panel:#ffffff; --panel-2:#f1f6fc;
-    --line:#dbe5f2; --line-2:#c5d4e8;
-    --txt:#16233a; --muted:#5b708d; --muted-2:#8093ab;
-    --accent:#0891b2; --accent-2:#2563eb;
-    --ok:#059669; --warn:#d97706; --bad:#dc2626; --violet:#7c3aed;
-    --surface:#f4f8fd; --table-head:#edf3fb;
-    --row-line:#e7eef8; --row-hover:rgba(8,145,178,.05);
-    --sidebar-bg:rgba(255,255,255,.85);
-    --card-grad:linear-gradient(180deg,#ffffff,#f7fafd);
-    --panel-grad:linear-gradient(180deg,#ffffff,#f9fcff);
-    --login-grad:linear-gradient(180deg,#ffffff,#f3f8fe);
-    --modal-grad:linear-gradient(180deg,#ffffff,#f6faff);
-    --toast-bg:#ffffff; --overlay:rgba(20,40,70,.32); --close-hover:rgba(20,40,70,.07);
-    --shadow:0 18px 40px rgba(23,50,84,.14);
+    --radius:12px; --shadow:0 18px 40px rgba(0,0,0,.45);
   }
   *{box-sizing:border-box}
   html,body{height:100%}
   body{
     margin:0; color:var(--txt);
-    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font-family:"HarmonyOS Sans","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font-size:14px; line-height:1.5;
+    background:var(--bg);
+    min-height:100vh;
+  }
+  html[data-theme="dark"] body{
     background:
       radial-gradient(1200px 600px at 12% -10%, rgba(34,211,238,.14), transparent 60%),
       radial-gradient(900px 520px at 100% 0%, rgba(59,130,246,.16), transparent 55%),
-      linear-gradient(180deg, var(--bg), var(--bg-2));
-    min-height:100vh;
-  }
-  html[data-theme="light"] body{
-    background:
-      radial-gradient(1200px 600px at 12% -10%, rgba(8,145,178,.10), transparent 60%),
-      radial-gradient(900px 520px at 100% 0%, rgba(37,99,235,.10), transparent 55%),
       linear-gradient(180deg, var(--bg), var(--bg-2));
   }
   button{font-family:inherit}
@@ -59,15 +58,23 @@
     border:1px solid var(--line); border-radius:20px; padding:34px 30px 26px;
     box-shadow:var(--shadow); position:relative; overflow:hidden;
   }
-  .login-card::before{
-    content:""; position:absolute; inset:0 0 auto 0; height:3px;
+.login-card::before{
+    content:"";position:absolute;inset:0 0 auto 0;height:3px;
+    background:linear-gradient(90deg,#c7000b,#e60012);
+  }
+  html[data-theme="dark"] .login-card::before{
     background:linear-gradient(90deg, var(--accent), var(--accent-2), var(--violet));
   }
   .brand{display:flex; align-items:center; gap:12px; margin-bottom:6px}
   .brand-mark{
-    width:42px;height:42px;border-radius:12px;flex:0 0 auto;
+    width:40px;height:40px;border-radius:6px;flex:0 0 auto;
+    background:#c7000b;
+    display:grid;place-items:center;color:#fff;font-weight:700;font-size:17px;
+  }
+  html[data-theme="dark"] .brand-mark{
+    width:42px;height:42px;border-radius:12px;
     background:linear-gradient(135deg, var(--accent), var(--accent-2));
-    display:grid;place-items:center;color:#04121c;font-weight:800;font-size:18px;
+    color:#04121c;font-weight:800;font-size:18px;
     box-shadow:0 6px 18px rgba(34,211,238,.35);
   }
   .brand-title{font-size:19px;font-weight:700;letter-spacing:.5px}
@@ -99,12 +106,19 @@
   .btn:hover{border-color:var(--accent);color:var(--accent)}
   .btn:disabled{opacity:.45;cursor:not-allowed}
   .btn.primary{
+    background:#0067b8; border-color:#0067b8;
+    color:#fff;font-weight:600;
+  }
+  .btn.primary:hover{background:#005a9e;border-color:#005a9e;color:#fff;filter:none}
+  html[data-theme="dark"] .btn.primary{
     background:linear-gradient(135deg,var(--accent), var(--accent-2)); border-color:transparent;
     color:#04121c;font-weight:700;
   }
-  .btn.primary:hover{filter:brightness(1.08);color:#04121c}
-  .btn.danger{border-color:rgba(239,68,68,.5);color:#fda4a4}
-  .btn.danger:hover{background:rgba(239,68,68,.14);color:#fecaca}
+  html[data-theme="dark"] .btn.primary:hover{background:linear-gradient(135deg,var(--accent), var(--accent-2));filter:brightness(1.08);color:#04121c}
+  .btn.danger{border-color:var(--bad);color:var(--bad)}
+  .btn.danger:hover{background:rgba(199,0,11,.06);color:var(--bad)}
+  html[data-theme="dark"] .btn.danger{border-color:rgba(239,68,68,.5);color:#fda4a4}
+  html[data-theme="dark"] .btn.danger:hover{background:rgba(239,68,68,.14);color:#fecaca}
   .btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
   .btn.block{width:100%;padding:12px}
   .demo-accounts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
@@ -130,12 +144,32 @@
     background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35);color:#fca5a5;
   }
 
-  /* ---------- 应用外壳 ---------- */
-  #app-view{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+  /* ---------- 应用外壳（华为云风格：深色顶栏 + 白色侧栏） ---------- */
+  #app-view{
+    display:grid;grid-template-columns:208px 1fr;grid-template-rows:48px 1fr;
+    min-height:100vh;
+  }
+  .app-topnav{
+    grid-column:1 / -1;display:flex;align-items:center;gap:10px;
+    padding:0 18px;background:#252b3a;color:#fff;
+    position:sticky;top:0;z-index:30;
+  }
+  .topnav-logo{
+    width:26px;height:26px;border-radius:4px;background:#c7000b;color:#fff;
+    display:grid;place-items:center;font-size:13px;font-weight:700;flex:0 0 auto;
+  }
+  .topnav-title{font-size:15px;font-weight:600;letter-spacing:.2px}
+  .topnav-sub{font-size:12px;color:rgba(255,255,255,.62)}
+  .topnav-spacer{flex:1}
+  .topnav-tag{
+    font-size:12px;color:rgba(255,255,255,.82);
+    border:1px solid rgba(255,255,255,.24);border-radius:12px;padding:2px 10px;
+  }
   .sidebar{
-    border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;gap:22px;
-    background:var(--sidebar-bg);backdrop-filter:blur(8px);
-    position:sticky;top:0;height:100vh;
+    grid-row:2;
+    border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:16px;
+    background:var(--sidebar-bg);
+    position:sticky;top:48px;height:calc(100vh - 48px);
   }
   .nav{display:flex;flex-direction:column;gap:4px}
   .nav-item{
@@ -143,10 +177,16 @@
     background:transparent;border:1px solid transparent;color:var(--muted);font-size:14px;
     cursor:pointer;text-align:left;transition:.16s;
   }
-  .nav-item:hover{background:rgba(34,211,238,.06);color:var(--txt)}
+  .nav-item:hover{background:#f2f7ff;color:var(--txt)}
   .nav-item.active{
+    background:#eaf3fb;
+    border-color:transparent;color:#0067b8;font-weight:600;
+    box-shadow:inset 3px 0 0 #0067b8;
+  }
+  html[data-theme="dark"] .nav-item:hover{background:rgba(34,211,238,.06)}
+  html[data-theme="dark"] .nav-item.active{
     background:linear-gradient(90deg, rgba(34,211,238,.16), rgba(59,130,246,.08));
-    border-color:rgba(34,211,238,.3);color:var(--accent);font-weight:600;
+    border-color:rgba(34,211,238,.3);color:var(--accent);box-shadow:none;
   }
   .nav-item .ico{width:18px;height:18px;flex:0 0 auto;opacity:.9}
   .nav-badge{
@@ -414,7 +454,7 @@
 
   @media (max-width:960px){
     #app-view{grid-template-columns:1fr}
-    .sidebar{position:static;height:auto;flex-direction:column;gap:14px;padding:16px}
+    .sidebar{grid-row:auto;position:static;height:auto;flex-direction:column;gap:14px;padding:16px}
     .nav{flex-direction:row;overflow:auto}
     .nav-item{white-space:nowrap}
     .user-block{margin-top:0;flex-direction:row;align-items:center;border-top:0;padding-top:0}
