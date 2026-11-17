@@ -402,7 +402,7 @@
     if (state.page === "rules") return loadAlarmRules();
     if (state.page === "models") return loadModels();
     if (state.page === "apps") return loadApps();
-    if (state.page === "family") return loadFamilyApplications();
+    if (state.page === "family") return loadFamilyAccounts();
     if (state.page === "users") return loadUsers();
     if (state.page === "orgs") return loadOrganizations().then(loadRooms);
     if (state.page === "audit") return loadAudit();
@@ -424,6 +424,131 @@
       }
       renderStats();
     }).catch(handleDataError);
+  }
+
+  function loadFamilyAccounts() {
+    if (!can(FAMILY_ADMIN_ROLES)) return Promise.resolve();
+    var params = ["page_size=100"];
+    var keywordInput = $("#family-keyword");
+    var keyword = keywordInput ? keywordInput.value.trim() : "";
+    if (keyword) params.push("keyword=" + encodeURIComponent(keyword));
+    return loadResidentOptions()
+      .then(function () {
+        return api("/family/accounts?" + params.join("&"));
+      })
+      .then(function (data) {
+        state.familyAccounts = data.items || [];
+        renderFamilyAccounts();
+        return loadFamilyApplications();
+      })
+      .catch(handleDataError);
+  }
+
+  function renderFamilyAccounts() {
+    var host = $("#family-accounts-table");
+    if (!host) return;
+    var rows = state.familyAccounts || [];
+    if (!rows.length) {
+      host.innerHTML =
+        '<div class="muted" style="padding:28px 12px;text-align:center;line-height:1.8">' +
+        "还没有家属账号<br>在左侧选择住户并创建账号，家属即可在 App 登录查看该住户的事件与告警。" +
+        "</div>";
+      return;
+    }
+    var html =
+      "<table><thead><tr><th>账号</th><th>称呼</th><th>绑定住户</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>";
+    rows.forEach(function (row) {
+      var bindings = row.bindings || [];
+      var residentCell = bindings.length
+        ? bindings.map(function (binding) {
+            var label = esc(binding.resident_name || shortId(binding.resident_id));
+            var relation = binding.relation ? " · " + esc(binding.relation) : "";
+            var revoked = binding.status === "REVOKED" ? "（已解绑）" : "";
+            return '<span class="badge gray">' + label + relation + revoked + "</span>";
+          }).join(" ")
+        : '<span class="muted">未绑定</span>';
+      var ops = bindings
+        .filter(function (binding) { return binding.status === "ACTIVE"; })
+        .map(function (binding) {
+          return '<button class="btn sm danger" data-action="family-account-revoke" data-id="' +
+            esc(binding.relationship_id) + '">解绑</button>';
+        }).join(" ");
+      ops += ' <button class="btn sm" data-action="family-account-reset" data-id="' +
+        esc(row.user_id) + '">重置密码</button>';
+      html +=
+        "<tr><td>" + esc(row.username) + "</td><td>" + esc(row.display_name || "—") +
+        "</td><td>" + residentCell +
+        '</td><td><span class="badge ' + (row.is_active ? "ok" : "gray") + '">' +
+        (row.is_active ? "启用" : "停用") +
+        "</span></td><td>" + fmtMs(row.created_at) + "</td><td>" + ops + "</td></tr>";
+    });
+    host.innerHTML = html + "</tbody></table>";
+  }
+
+  function submitFamilyAccount() {
+    var residentId = val("#family-resident");
+    var username = val("#family-username");
+    var passwordInput = $("#family-password");
+    var password = passwordInput ? passwordInput.value : "";
+    var displayName = val("#family-display");
+    var relation = val("#family-relation") || "FAMILY";
+
+    if (!residentId) { toast("缺少住户", "请先选择要绑定的住户", "bad"); return; }
+    if (!username) { toast("缺少账号", "请输入家属登录账号", "bad"); return; }
+    if (password.length < 8) { toast("密码过短", "至少 8 位，且需同时包含字母和数字", "bad"); return; }
+
+    var btn = $('[data-action="family-account-create"]');
+    if (btn) { btn.disabled = true; btn.textContent = "创建中…"; }
+
+    api("/family/accounts", {
+      method: "POST",
+      body: {
+        resident_id: residentId,
+        username: username,
+        password: password,
+        display_name: displayName || null,
+        relation: relation
+      }
+    }).then(function (data) {
+      var created = data.user || {};
+      toast("家属账号已创建", (created.username || username) + " 已绑定该住户", "ok");
+      $("#family-username").value = "";
+      if (passwordInput) passwordInput.value = "";
+      $("#family-display").value = "";
+      loadFamilyAccounts();
+    }).catch(function (err) {
+      toast("创建失败", err.message + (err.code ? "（" + err.code + "）" : ""), "bad");
+    }).then(function () {
+      if (btn) { btn.disabled = false; btn.textContent = "创建家属账号"; }
+    });
+  }
+
+  function revokeFamilyBinding(relationshipId) {
+    if (!relationshipId) return;
+    if (!window.confirm("解绑后该家属会立即失去对应住户的数据范围，确定继续？")) return;
+    api("/family/relationships/" + encodeURIComponent(relationshipId) + "/revoke", {
+      method: "POST",
+      body: { reason: "管理员在控制台解绑" }
+    }).then(function () {
+      toast("已解绑", "该家属已失去对应的数据范围", "warn");
+      loadFamilyAccounts();
+    }).catch(function (err) {
+      toast("解绑失败", err.message + (err.code ? "（" + err.code + "）" : ""), "bad");
+    });
+  }
+
+  function resetFamilyPassword(userId) {
+    if (!userId) return;
+    var next = window.prompt("请输入新的初始密码（至少 8 位，含字母和数字）：", "");
+    if (next === null) return;
+    api("/users/" + encodeURIComponent(userId) + "/reset-password", {
+      method: "POST",
+      body: { new_password: next }
+    }).then(function () {
+      toast("密码已重置", "该家属的登录会话已失效，请告知新密码", "ok");
+    }).catch(function (err) {
+      toast("重置失败", err.message + (err.code ? "（" + err.code + "）" : ""), "bad");
+    });
   }
 
   function loadFamilyApplications() {
@@ -453,8 +578,8 @@
   }
 
   function populateResidentOptions() {
-    var host = $("#invite-resident");
-    if (!host) return;
+    var hosts = [$("#family-resident"), $("#invite-resident")].filter(Boolean);
+    if (!hosts.length) return;
     var search = $("#resident-search");
     var keyword = (search ? search.value : "").trim().toLowerCase();
     var rows = state.residents || [];
@@ -467,12 +592,13 @@
     var placeholder = matched.length
       ? "请选择住户（" + matched.length + "）"
       : (rows.length ? "无匹配住户" : "暂无住户档案");
-    host.innerHTML = '<option value="">' + placeholder + "</option>" +
+    var options = '<option value="">' + placeholder + "</option>" +
       matched.map(function (r) {
         var extra = [r.room_id ? "房间 " + r.room_id : "", r.status === "INACTIVE" ? "已停用" : ""].filter(Boolean).join(" · ");
         return '<option value="' + esc(r.resident_id) + '">' + esc(r.name || r.resident_id) +
           (extra ? "（" + esc(extra) + "）" : "") + "</option>";
       }).join("");
+    hosts.forEach(function (host) { host.innerHTML = options; });
   }
 
   /* ---------------- 用户管理 ---------------- */
@@ -3630,6 +3756,10 @@
     if (action === "command-submit") { submitCommand(target.getAttribute("data-id")); return; }
     if (action === "command-history") { openCommandHistory(target.getAttribute("data-id")); return; }
 
+    if (action === "family-account-create") { submitFamilyAccount(); return; }
+    if (action === "reload-family-accounts") { loadFamilyAccounts(); return; }
+    if (action === "family-account-revoke") { revokeFamilyBinding(target.getAttribute("data-id")); return; }
+    if (action === "family-account-reset") { resetFamilyPassword(target.getAttribute("data-id")); return; }
     if (action === "family-open") { openFamilyFlow(target.getAttribute("data-mode")); return; }
     if (action === "family-submit") { submitFamilyFlow(target.getAttribute("data-mode")); return; }
     if (action === "invite-submit") { submitInvite(); return; }

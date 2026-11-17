@@ -42,12 +42,7 @@
       <button class="chip" data-demo="family">family · 家属</button>
     </div>
     <div class="login-links">
-      <span class="muted" style="font-size:12px">家属开户</span>
-      <button class="link-btn" data-action="family-open" data-mode="invite">邀请码注册</button>
-      <span class="sep">·</span>
-      <button class="link-btn" data-action="family-open" data-mode="apply">提交申请</button>
-      <span class="sep">·</span>
-      <button class="link-btn" data-action="family-open" data-mode="activate">激活账号</button>
+      <span class="muted" style="font-size:12px">家属账号由机构管理员在控制台创建后分发，请在「家属 App」中使用该账号登录。</span>
     </div>
   </div>
 </div>
@@ -286,46 +281,98 @@
       </div>
     </section>
 
-    <!-- 家属开户 -->
+    <!-- 家属管理（机构管理员代开户） -->
     <section id="page-family" class="hidden">
       <div class="grid-2">
         <div class="panel">
           <div class="panel-head">
-            <div class="panel-title">生成邀请码</div>
-            <div class="panel-tools"><span class="muted" style="font-size:12px">明文仅显示一次</span></div>
+            <div class="panel-title">新增家属账号</div>
+            <div class="panel-tools"><span class="muted" style="font-size:12px">创建后家属即可在 App 登录</span></div>
           </div>
           <div class="field">
             <label for="resident-search">搜索住户</label>
             <input id="resident-search" placeholder="按姓名 / 房间号 / 住户 ID 筛选" />
           </div>
           <div class="field">
-            <label for="invite-resident">住户</label>
-            <select id="invite-resident"><option value="">加载住户档案中…</option></select>
+            <label for="family-resident">绑定住户 <span class="req">*</span></label>
+            <select id="family-resident"><option value="">加载住户档案中…</option></select>
           </div>
           <div class="field">
-            <label for="invite-days">有效期（天）</label>
-            <input id="invite-days" type="number" min="1" max="30" value="7" />
+            <label for="family-username">登录账号 <span class="req">*</span></label>
+            <input id="family-username" autocomplete="off" placeholder="例如 zhang_family" />
           </div>
-          <button class="btn primary block" data-action="invite-submit">生成邀请码</button>
-          <div id="invite-result"></div>
+          <div class="field">
+            <label for="family-password">初始密码 <span class="req">*</span></label>
+            <input id="family-password" type="password" autocomplete="new-password"
+                   placeholder="至少 8 位，需同时含字母和数字" />
+          </div>
+          <div class="field">
+            <label for="family-display">称呼</label>
+            <input id="family-display" placeholder="可选，例如 张女士" />
+          </div>
+          <div class="field">
+            <label for="family-relation">与住户关系</label>
+            <select id="family-relation">
+              <option value="FAMILY">家属</option>
+              <option value="CHILD">子女</option>
+              <option value="SPOUSE">配偶</option>
+              <option value="GUARDIAN">监护人</option>
+            </select>
+          </div>
+          <button class="btn primary block" data-action="family-account-create">创建家属账号</button>
+          <p class="muted" style="font-size:12px;line-height:1.7;margin:10px 0 0">
+            账号创建后请把账号与初始密码交给家属，由其在家属 App 登录；建议首次登录后修改密码。
+          </p>
         </div>
         <div class="panel">
           <div class="panel-head">
-            <div class="panel-title">开户申请</div>
+            <div class="panel-title">家属账号</div>
             <div class="panel-tools">
-              <select id="app-status-filter" class="btn sm" style="padding:5px 10px">
-                <option value="PENDING">待审核</option>
-                <option value="APPROVED">已通过</option>
-                <option value="ACTIVATED">已激活</option>
-                <option value="REJECTED">已驳回</option>
-                <option value="">全部</option>
-              </select>
-              <button class="btn sm" data-action="reload-applications">刷新</button>
+              <input id="family-keyword" placeholder="账号 / 称呼" style="width:140px" />
+              <button class="btn sm" data-action="reload-family-accounts">刷新</button>
             </div>
           </div>
-          <div class="table-wrap" id="applications-table"></div>
+          <div class="table-wrap" id="family-accounts-table"></div>
         </div>
       </div>
+
+      <details class="panel" style="margin-top:16px">
+        <summary style="cursor:pointer;padding:4px 0;font-weight:600">其他开户方式（邀请码 / 申请审批）</summary>
+        <div class="grid-2" style="margin-top:14px">
+          <div class="panel" style="background:transparent;border:0;padding:0">
+            <div class="panel-head">
+              <div class="panel-title">生成邀请码</div>
+              <div class="panel-tools"><span class="muted" style="font-size:12px">明文仅显示一次</span></div>
+            </div>
+            <div class="field">
+              <label for="invite-resident">住户</label>
+              <select id="invite-resident"><option value="">加载住户档案中…</option></select>
+            </div>
+            <div class="field">
+              <label for="invite-days">有效期（天）</label>
+              <input id="invite-days" type="number" min="1" max="30" value="7" />
+            </div>
+            <button class="btn block" data-action="invite-submit">生成邀请码</button>
+            <div id="invite-result"></div>
+          </div>
+          <div class="panel" style="background:transparent;border:0;padding:0">
+            <div class="panel-head">
+              <div class="panel-title">开户申请</div>
+              <div class="panel-tools">
+                <select id="app-status-filter" class="btn sm" style="padding:5px 10px">
+                  <option value="PENDING">待审核</option>
+                  <option value="APPROVED">已通过</option>
+                  <option value="ACTIVATED">已激活</option>
+                  <option value="REJECTED">已驳回</option>
+                  <option value="">全部</option>
+                </select>
+                <button class="btn sm" data-action="reload-applications">刷新</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="applications-table"></div>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- 用户管理 -->
