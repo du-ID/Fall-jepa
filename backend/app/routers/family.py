@@ -1,11 +1,13 @@
-"""家属开户：邀请码注册 + 申请审核激活。
+"""家属开户：机构管理员代开户 + 邀请码注册 + 申请审核激活。
 
-两条通道最终都落到同一组关系表：
+三条通道最终都落到同一组关系表：
+- 代开户：机构管理员在 PC 端直接建家属账号并绑定住户，家属无需自助操作。
 - 邀请码：机构管理员为住户生成一次性码，家属凭码自助注册并自动绑定。
 - 申请：家属提交 PENDING 申请，机构管理员审批后发放一次性激活码，家属激活时建号。
 
 安全要点：邀请码/激活码只存 SHA-256 哈希、一次性使用、带有效期；
 审批前不创建 User；家属的数据范围完全由 care_relationships 决定。
+代开户为管理动作，需 ADMIN_ROLES，且住户必须在调用者可见组织内。
 """
 import hashlib
 import secrets
@@ -13,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -519,5 +522,165 @@ def revoke_relationship(
             "user_id": relationship.user_id,
             "resident_id": relationship.resident_id,
             "status": "REVOKED",
+        }
+    )
+
+class FamilyAccountCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    resident_id: str
+    username: str = Field(min_length=1, max_length=64)
+    password: str
+    display_name: str | None = Field(default=None, max_length=64)
+    relation: str = "FAMILY"
+
+
+def _binding_dict(
+    relationship: models.CareRelationship,
+    resident_names: dict[str, str],
+) -> dict:
+    return {
+        "relationship_id": relationship.relationship_id,
+        "resident_id": relationship.resident_id,
+        "resident_name": resident_names.get(relationship.resident_id),
+        "relation": relationship.relation,
+        "status": relationship.status,
+        "created_at": _to_ms(relationship.created_at),
+    }
+
+
+@router.get("/family/accounts")
+def list_family_accounts(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    keyword: str | None = None,
+    user: User = Depends(require_roles(SYSTEM_ADMIN, ORGANIZATION_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """机构管理员查看本组织家属账号及其住户绑定，用于 PC 端家属管理页。"""
+    scope = visible_organization(user)
+    query = db.query(User).filter(User.role == FAMILY)
+    if scope is not None:
+        query = query.filter(User.organization_id == scope)
+    if keyword and keyword.strip():
+        like = f"%{keyword.strip()}%"
+        query = query.filter(or_(User.username.like(like), User.display_name.like(like)))
+
+    total = query.count()
+    rows = (
+        query.order_by(User.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    user_ids = [row.user_id for row in rows]
+    relationships = (
+        db.query(models.CareRelationship)
+        .filter(models.CareRelationship.user_id.in_(user_ids))
+        .all()
+        if user_ids
+        else []
+    )
+    resident_ids = {item.resident_id for item in relationships}
+    resident_names = (
+        {
+            item.resident_id: item.name
+            for item in db.query(models.Resident)
+            .filter(models.Resident.resident_id.in_(resident_ids))
+            .all()
+        }
+        if resident_ids
+        else {}
+    )
+    grouped: dict[str, list[dict]] = {}
+    for item in relationships:
+        grouped.setdefault(item.user_id, []).append(_binding_dict(item, resident_names))
+
+    return ok(
+        {
+            "items": [
+                {
+                    "user_id": row.user_id,
+                    "username": row.username,
+                    "display_name": row.display_name,
+                    "organization_id": row.organization_id,
+                    "is_active": row.is_active,
+                    "created_at": _to_ms(row.created_at),
+                    "bindings": grouped.get(row.user_id, []),
+                }
+                for row in rows
+            ],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
+    )
+
+
+@router.post("/family/accounts", status_code=201)
+def create_family_account(
+    body: FamilyAccountCreateRequest,
+    request: Request,
+    user: User = Depends(require_roles(SYSTEM_ADMIN, ORGANIZATION_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    """机构管理员在 PC 端直接创建家属账号并绑定住户，无需邀请码/激活码。"""
+    scope = visible_organization(user)
+    resident = db.get(models.Resident, body.resident_id)
+    if (
+        resident is None
+        or resident.status != "ACTIVE"
+        or (scope is not None and resident.organization_id != scope)
+    ):
+        raise AppError(404, "RESIDENT_NOT_FOUND", "住户不存在")
+
+    _validate_password(body.password)
+    _ensure_username_free(db, body.username)
+
+    created = _create_family_user(
+        db,
+        username=body.username,
+        password=body.password,
+        display_name=body.display_name or body.username,
+        organization_id=resident.organization_id,
+        resident_id=resident.resident_id,
+        relation=body.relation or "FAMILY",
+        granted_by=user.user_id,
+    )
+    db.commit()
+    db.refresh(created)
+
+    relationship = (
+        db.query(models.CareRelationship)
+        .filter(
+            models.CareRelationship.user_id == created.user_id,
+            models.CareRelationship.resident_id == resident.resident_id,
+        )
+        .first()
+    )
+    record(
+        action="family.account.create",
+        actor_user_id=user.user_id,
+        actor_role=user.role,
+        organization_id=resident.organization_id,
+        resource_type="user",
+        resource_id=created.user_id,
+        detail={"resident_id": resident.resident_id, "relation": body.relation},
+        request=request,
+    )
+
+    return ok(
+        {
+            "user": {
+                "user_id": created.user_id,
+                "username": created.username,
+                "display_name": created.display_name,
+                "role": created.role,
+                "organization_id": created.organization_id,
+                "is_active": created.is_active,
+                "created_at": _to_ms(created.created_at),
+            },
+            "binding": _binding_dict(relationship, {resident.resident_id: resident.name})
+            if relationship is not None
+            else None,
         }
     )
