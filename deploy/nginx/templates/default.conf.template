@@ -55,6 +55,9 @@ server {
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 120s;
+        # 控制台 HTML 与 /static 资源不做强缓存：浏览器每次协商（ETag 命中返回 304），
+        # 避免发版后仍运行旧 CSS/JS。用 expires 而非 add_header，防止覆盖 server 级安全头。
+        expires -1;
     }
 
     # WebSocket：控制台实时告警（wss://域名/api/v1/ws/stream）
