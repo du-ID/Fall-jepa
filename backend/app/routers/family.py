@@ -620,10 +620,13 @@ def list_family_accounts(
 def create_family_account(
     body: FamilyAccountCreateRequest,
     request: Request,
-    user: User = Depends(require_roles(SYSTEM_ADMIN, ORGANIZATION_ADMIN)),
+    user: User = Depends(require_roles(ORGANIZATION_ADMIN)),
     db: Session = Depends(get_db),
 ):
-    """机构管理员在 PC 端直接创建家属账号并绑定住户，无需邀请码/激活码。"""
+    """机构管理员在 PC 端直接创建家属账号并绑定住户，无需邀请码/激活码。
+
+    只允许机构管理员：系统管理员负责建机构与机构管理员，不直接处理机构业务。
+    """
     scope = visible_organization(user)
     resident = db.get(models.Resident, body.resident_id)
     if (

@@ -36,7 +36,7 @@
   var ALARM_ACTORS = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN", "CARE_STAFF"];
   var COMMAND_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
   var AUDIT_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
-  var FAMILY_ADMIN_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
+  var FAMILY_ADMIN_ROLES = ["ORGANIZATION_ADMIN"];
   var USER_ADMIN_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
   var ORG_MANAGER_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
   var PUSH_ADMIN_ROLES = ["SYSTEM_ADMIN", "ORGANIZATION_ADMIN"];
@@ -116,7 +116,7 @@
     events: ["事件", "风险事件记录"],
     alarms: ["告警", "告警处置时间线与状态机"],
     audit: ["审计日志", "登录、处置、越权拒绝的完整留痕"],
-    family: ["家属开户", "生成邀请码、审批开户申请与发放激活码"],
+    family: ["家属管理", "为住户创建家属账号并维护绑定关系"],
     users: ["用户管理", "本机构员工账号、角色与启停状态"],
     orgs: ["组织与房间", "机构主数据与房间台账（住户档案的房间来源）"],
     rules: ["告警规则", "触发条件、重复抑制与超时升级策略"],

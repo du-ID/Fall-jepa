@@ -7,6 +7,11 @@ from tests.helpers import auth, login
 
 
 def _admin(client):
+    # 家属开户只允许机构管理员，使用 seed 预置的 orgadmin
+    return auth(login(client, "orgadmin", "Demo@12345"))
+
+
+def _system_admin(client):
     return auth(login(client))
 
 
@@ -117,6 +122,21 @@ def test_create_family_account_forbidden_for_staff(client, db):
     response = client.post(
         "/api/v1/family/accounts",
         headers=auth(login(client, "staff", "Demo@12345")),
+        json={
+            "resident_id": resident.resident_id,
+            "username": f"fam-{uuid.uuid4().hex[:8]}",
+            "password": "Family123",
+        },
+    )
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "AUTH_FORBIDDEN"
+
+
+def test_create_family_account_forbidden_for_system_admin(client, db):
+    resident = _resident(db)
+    response = client.post(
+        "/api/v1/family/accounts",
+        headers=_system_admin(client),
         json={
             "resident_id": resident.resident_id,
             "username": f"fam-{uuid.uuid4().hex[:8]}",
