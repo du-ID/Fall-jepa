@@ -359,7 +359,7 @@ class AppRelease(Base):
     )
 
     app_release_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    platform: Mapped[str] = mapped_column(String(16))  # ANDROID / IOS
+    platform: Mapped[str] = mapped_column(String(16))  # ANDROID / IOS / HARMONYOS
     channel: Mapped[str] = mapped_column(String(16), default="STABLE")  # STABLE / BETA
     version: Mapped[str] = mapped_column(String(32))
     build_number: Mapped[int] = mapped_column(Integer, default=1)
@@ -623,7 +623,7 @@ class PushToken(Base):
     token_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(36), index=True)
     token: Mapped[str] = mapped_column(String(256), unique=True, index=True)
-    platform: Mapped[str] = mapped_column(String(16), default="ANDROID")  # ANDROID / IOS / WEB
+    platform: Mapped[str] = mapped_column(String(16), default="ANDROID")  # ANDROID / IOS / HARMONYOS / WEB
     app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE", index=True)  # ACTIVE / REVOKED / INVALID
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

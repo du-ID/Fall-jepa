@@ -35,13 +35,13 @@ from ..serializers import app_install_dict, app_release_dict, to_ms
 router = APIRouter(tags=["app"])
 
 VERSION_PATTERN = r"^[0-9]+\.[0-9]+\.[0-9]+$"
-PLATFORMS = ("ANDROID", "IOS")
+PLATFORMS = ("ANDROID", "IOS", "HARMONYOS")
 CHANNELS = ("STABLE", "BETA")
 STATUSES = ("DRAFT", "PUBLISHED", "WITHDRAWN")
 # 版本注册与发布是全局动作，仅系统管理员；机构管理员只读
 APP_READ_ROLES = (SYSTEM_ADMIN, ORGANIZATION_ADMIN)
 
-Platform = Literal["ANDROID", "IOS"]
+Platform = Literal["ANDROID", "IOS", "HARMONYOS"]
 Channel = Literal["STABLE", "BETA"]
 
 

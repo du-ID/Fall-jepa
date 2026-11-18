@@ -43,7 +43,7 @@ PUSH_ADMIN_ROLES = ("SYSTEM_ADMIN", "ORGANIZATION_ADMIN")
 class PushTokenRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=8, max_length=256)
-    platform: Literal["ANDROID", "IOS", "WEB"] = "ANDROID"
+    platform: Literal["ANDROID", "IOS", "HARMONYOS", "WEB"] = "ANDROID"
     app_version: str | None = Field(default=None, max_length=32)
 
 

@@ -338,6 +338,8 @@ bindings[]{ relationship_id, resident_id, resident_name, relation, status, creat
 
 发布字段：`rollout_percent`(0..100), `force_update`, `min_supported_version`, `target_organization_ids[]`(≤200), `rollout_plan{start_at, increment_per_day, max_percent}`
 
+平台枚举：`ANDROID` / `IOS` / `HARMONYOS`（鸿蒙，含 HarmonyOS NEXT）。
+
 同平台同渠道只保留一个 `PUBLISHED`，新发布自动把旧版本置 `WITHDRAWN`。
 
 错误：`APP_RELEASE_EXISTS`(409)、`APP_RELEASE_NOT_FOUND`(404)、`APP_RELEASE_NOT_PUBLISHED`(409)、`INVALID_PLATFORM`/`INVALID_CHANNEL`/`INVALID_RELEASE_STATUS`(422)

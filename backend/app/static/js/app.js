@@ -2650,7 +2650,8 @@
       statCard("安装设备", total, "近 7 天活跃 " + (stats.active_7d || 0), "") +
       statCard("最新版覆盖", coverage + "%", outdated + " 台待更新", coverage >= 80 ? "ok" : "warn") +
       statCard("Android", (stats.by_platform || {}).ANDROID || 0, "已上报安装", "") +
-      statCard("iOS", (stats.by_platform || {}).IOS || 0, "已上报安装", "");
+      statCard("iOS", (stats.by_platform || {}).IOS || 0, "已上报安装", "") +
+      statCard("HarmonyOS", (stats.by_platform || {}).HARMONYOS || 0, "已上报安装", "");
     $("#app-install-summary").textContent = "共 " + total + " 台 · 待更新 " + outdated + " 台";
 
     var host = $("#app-installs-table");
@@ -2745,7 +2746,7 @@
   function openAppCreate() {
     openModal(modalHead("登记 App 版本") +
       '<div class="field"><label for="app-platform">平台</label>' +
-      '<select id="app-platform"><option value="ANDROID">Android</option><option value="IOS">iOS</option></select></div>' +
+      '<select id="app-platform"><option value="ANDROID">Android</option><option value="IOS">iOS</option><option value="HARMONYOS">HarmonyOS</option></select></div>' +
       '<div class="field"><label for="app-channel">渠道</label>' +
       '<select id="app-channel"><option value="STABLE">正式（STABLE）</option><option value="BETA">内测（BETA）</option></select></div>' +
       '<div class="field"><label for="app-version">版本号（x.y.z）</label>' +

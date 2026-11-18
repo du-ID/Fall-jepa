@@ -105,7 +105,7 @@
     CLICKED: "violet", FAILED: "bad", SKIPPED: "gray"
   };
 
-  var APP_PLATFORM_LABEL = { ANDROID: "Android", IOS: "iOS" };
+  var APP_PLATFORM_LABEL = { ANDROID: "Android", IOS: "iOS", HARMONYOS: "HarmonyOS" };
   // 移动端 App 发布状态
   var APP_STATUS_LABEL = { PUBLISHED: "已发布", DRAFT: "待发布", WITHDRAWN: "已下线" };
   var APP_STATUS_CLASS = { PUBLISHED: "ok", DRAFT: "gray", WITHDRAWN: "warn" };

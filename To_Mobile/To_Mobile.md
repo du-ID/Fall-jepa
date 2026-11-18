@@ -216,7 +216,7 @@ delivery_status, read, attempts, error, read_at, clicked_at, sent_at, delivered_
 
 | 方法 | 路径 | 请求体 | 响应 |
 |---|---|---|---|
-| POST | `/push-tokens`（201） | `token`(8..256), `platform`(ANDROID/IOS/WEB), `app_version`(≤32) | `token_id`, `platform`, `app_version`, `status`, `created_at`, `updated_at` |
+| POST | `/push-tokens`（201） | `token`(8..256), `platform`(ANDROID/IOS/HARMONYOS/WEB), `app_version`(≤32) | `token_id`, `platform`, `app_version`, `status`, `created_at`, `updated_at` |
 | GET | `/push-tokens` | — | `items[]`, `total` |
 | DELETE | `/push-tokens/{token_id}` | — | `token_dict` |
 
@@ -270,7 +270,7 @@ GET /api/v1/app-updates/check?platform=ANDROID&version=1.0.0&build_number=1&chan
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
-| `platform` | 是 | `ANDROID` / `IOS` |
+| `platform` | 是 | `ANDROID` / `IOS` / `HARMONYOS` |
 | `version` | 是 | `x.y.z` |
 | `build_number` | 否 | 默认 0 |
 | `channel` | 否 | `STABLE` / `BETA`，默认 `STABLE` |
@@ -312,6 +312,8 @@ POST /api/v1/app-installs
 ```
 
 返回 `install{...}` + `update_available/force/reason/latest_version`。
+
+`platform` 可选 `ANDROID` / `IOS` / `HARMONYOS`；鸿蒙端请上报 `HARMONYOS`，以便按平台统计与灰度。
 
 ⚠️ **已知行为**：该接口内部计算更新时**没有传 `organization_id`**，对做了组织定向的版本会返回 `ORGANIZATION_EXCLUDED`。**App 应以 `/app-updates/check` 为准**，上报接口只用来记安装。
 

@@ -1672,7 +1672,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [ANDROID, IOS]
+            enum: [ANDROID, IOS, HARMONYOS]
         - name: channel
           in: query
           schema:
@@ -1873,7 +1873,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [ANDROID, IOS]
+            enum: [ANDROID, IOS, HARMONYOS]
         - name: version
           in: query
           required: true
@@ -1920,7 +1920,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [ANDROID, IOS]
+            enum: [ANDROID, IOS, HARMONYOS]
         - name: channel
           in: query
           schema:
@@ -2021,7 +2021,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [ANDROID, IOS]
+            enum: [ANDROID, IOS, HARMONYOS]
       responses:
         '200':
           description: 趋势数据
@@ -3865,7 +3865,7 @@ components:
           format: uuid
         platform:
           type: string
-          enum: [ANDROID, IOS]
+          enum: [ANDROID, IOS, HARMONYOS]
         channel:
           type: string
           enum: [STABLE, BETA]
@@ -3928,7 +3928,7 @@ components:
       properties:
         platform:
           type: string
-          enum: [ANDROID, IOS]
+          enum: [ANDROID, IOS, HARMONYOS]
         channel:
           type: string
           enum: [STABLE, BETA]
@@ -3986,7 +3986,7 @@ components:
       properties:
         platform:
           type: string
-          enum: [ANDROID, IOS]
+          enum: [ANDROID, IOS, HARMONYOS]
         channel:
           type: string
           enum: [STABLE, BETA]
@@ -4026,7 +4026,7 @@ components:
           type: [string, 'null']
         platform:
           type: string
-          enum: [ANDROID, IOS]
+          enum: [ANDROID, IOS, HARMONYOS]
         channel:
           type: string
           enum: [STABLE, BETA]
@@ -4105,7 +4105,7 @@ components:
           maxLength: 64
         platform:
           type: string
-          enum: [ANDROID, IOS]
+          enum: [ANDROID, IOS, HARMONYOS]
         channel:
           type: string
           enum: [STABLE, BETA]
@@ -5073,7 +5073,7 @@ components:
 
     PushPlatform:
       type: string
-      enum: [ANDROID, IOS, WEB]
+      enum: [ANDROID, IOS, HARMONYOS, WEB]
 
     PushTokenStatus:
       type: string
