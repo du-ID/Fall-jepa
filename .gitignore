@@ -9,6 +9,9 @@ venv/
 # --- 密钥与本地配置（模板除外） ---
 .env
 .env.*
+credentials*.csv
+*.pem
+*.key
 !.env.example
 !.env.docker.example
 !.env.production.example
@@ -27,6 +30,7 @@ simulator/live_recordings/
 
 # --- 工具与临时产物 ---
 .codeartsdoer/
+.security/
 .screenshots/
 .merkle-snapshot.json
 
