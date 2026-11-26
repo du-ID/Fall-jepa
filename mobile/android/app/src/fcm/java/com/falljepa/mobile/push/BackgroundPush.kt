@@ -3,6 +3,7 @@ package com.falljepa.mobile.push
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
 import com.falljepa.mobile.data.FallJepaRepository
+import com.falljepa.mobile.data.Outcome
 import com.falljepa.mobile.network.TokenStore
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -13,7 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.UUID
+
 
 object BackgroundPush {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -31,23 +32,39 @@ object BackgroundPush {
     internal fun sync(context: Context, token: String) {
         scope.launch {
             requests.withLock {
-                if (!signingOut && TokenStore.hasStoredSession) repo.registerPush(installationId(context), token)
+                if (signingOut || !TokenStore.hasStoredSession) return@withLock
+                val appVersion = runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull()
+                when (val r = repo.registerPush(token, "ANDROID", appVersion)) {
+                    is Outcome.Ok -> r.value?.let { saveTokenId(context, it) }
+                    is Outcome.Err -> Unit
+                }
             }
         }
     }
 
     suspend fun unregister(context: Context) {
         signingOut = true
-        requests.withLock { repo.unregisterPush(installationId(context)) }
+        requests.withLock {
+            savedTokenId(context)?.let { id ->
+                repo.unregisterPush(id)
+                clearTokenId(context)
+            }
+        }
     }
 
-    private fun installationId(context: Context): String {
-        val prefs = context.getSharedPreferences("push_registration", Context.MODE_PRIVATE)
-        val existing = prefs.getString("installation_id", null)
-        if (existing != null) return existing
-        return UUID.randomUUID().toString().also {
-            prefs.edit().putString("installation_id", it).apply()
-        }
+    private fun prefs(context: Context) =
+        context.getSharedPreferences("push_registration", Context.MODE_PRIVATE)
+
+    private fun savedTokenId(context: Context): String? = prefs(context).getString("token_id", null)
+
+    private fun saveTokenId(context: Context, tokenId: String) {
+        prefs(context).edit().putString("token_id", tokenId).apply()
+    }
+
+    private fun clearTokenId(context: Context) {
+        prefs(context).edit().remove("token_id").apply()
     }
 }
 

@@ -65,11 +65,11 @@ class FallJepaRepository {
         }
     }
 
-    suspend fun registerPush(installationId: String, token: String): Outcome<Any> =
-        call { api.registerPush(installationId, PushRegistration(token)) }
+    suspend fun registerPush(token: String, platform: String = "ANDROID", appVersion: String? = null): Outcome<String?> =
+        call { api.registerPush(PushTokenRequest(token, platform, appVersion)) }.map { it.tokenId }
 
-    suspend fun unregisterPush(installationId: String): Outcome<Any> =
-        call { api.unregisterPush(installationId) }
+    suspend fun unregisterPush(tokenId: String): Outcome<Any> =
+        call { api.unregisterPush(tokenId) }
 
     private fun classify(e: Exception): String = when (e) {
         is java.net.UnknownHostException -> "NO_NETWORK"

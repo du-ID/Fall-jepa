@@ -18,14 +18,11 @@ interface FallJepaApi {
     @POST("api/v1/auth/logout")
     suspend fun logout(): retrofit2.Response<Unit>
 
-    @PUT("api/v1/push/registrations/{installationId}")
-    suspend fun registerPush(
-        @Path("installationId") installationId: String,
-        @Body body: PushRegistration,
-    ): ApiEnvelope<Any>
+    @POST("api/v1/push-tokens")
+    suspend fun registerPush(@Body body: PushTokenRequest): ApiEnvelope<PushTokenDto>
 
-    @DELETE("api/v1/push/registrations/{installationId}")
-    suspend fun unregisterPush(@Path("installationId") installationId: String): ApiEnvelope<Any>
+    @DELETE("api/v1/push-tokens/{tokenId}")
+    suspend fun unregisterPush(@Path("tokenId") tokenId: String): ApiEnvelope<Any>
 
     // ---- resident / device / status -------------------------------------
     @GET("api/v1/residents")

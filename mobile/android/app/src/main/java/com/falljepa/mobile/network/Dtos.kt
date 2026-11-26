@@ -250,3 +250,13 @@ data class PushRegistration(
     @SerializedName("token") val token: String,
     @SerializedName("provider") val provider: String = "FCM",
 )
+/** 推送 Token 注册（POST /push-tokens，platform ∈ ANDROID/IOS/HARMONYOS/WEB）。 */
+data class PushTokenRequest(
+    @SerializedName("token") val token: String,
+    @SerializedName("platform") val platform: String = "ANDROID",
+    @SerializedName("app_version") val appVersion: String? = null,
+)
+
+data class PushTokenDto(
+    @SerializedName("token_id") val tokenId: String? = null,
+)

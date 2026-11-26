@@ -70,9 +70,9 @@ internal object LocalDemoApi : FallJepaApi {
 
     override suspend fun logout(): retrofit2.Response<Unit> = retrofit2.Response.success(Unit)
 
-    override suspend fun registerPush(installationId: String, body: PushRegistration): ApiEnvelope<Any> = ok(Unit)
+    override suspend fun registerPush(body: PushTokenRequest): ApiEnvelope<PushTokenDto> = ok(PushTokenDto("demo-token"))
 
-    override suspend fun unregisterPush(installationId: String): ApiEnvelope<Any> = ok(Unit)
+    override suspend fun unregisterPush(tokenId: String): ApiEnvelope<Any> = ok(Unit)
 
     override suspend fun residents() = ok(residents)
 
