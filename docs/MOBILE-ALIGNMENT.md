@@ -1,0 +1,79 @@
+# Mobile 端契约对齐与编译验证指引
+
+> 适用：`mobile/android`（Android / Kotlin + Compose，applicationId `com.falljepa.mobile`，versionName `1.0`）。
+> 背景：mobile 为他人交付模块，契约**以后端为准**；本机无 Android SDK，所有改动仅做静态校验，**必须在 Android Studio 编译后回归**。联调服务器地址在本文档中以 `<server-host>` 代替，勿写死公网 IP。
+
+## 一、已完成对齐项（M1–M12）
+
+| 编号 | 内容 | 主要文件 | 提交 |
+|---|---|---|---|
+| M1 | 列表分页包装：`ApiEnvelope<PageDto<T>>`，统一读 `data.items` | Dtos / FallJepaApi / Repository | c1a18e1 |
+| M2 | 登录字段：`user.display_name→nickname`，`resident_id` 可空 | Dtos.kt | c1a18e1 |
+| M5 | residents 字段：`birth_year`、`room_id` | Dtos.kt | c1a18e1 |
+| M6 | devices 字段：`device_status`、扁平 `cpu/gpu/memory` | Dtos.kt | c1a18e1 |
+| M8 | alarms 查询参数 `alarm_status`；字段 `alarm_status/assignee_user_id` | FallJepaApi / Dtos | c1a18e1 |
+| M3 | logout 无 body、按 204 处理并清本地 | FallJepaApi / LocalDemoApi / Repository / MainViewModel | 8e5ac90 |
+| M7 | 移除不存在的 `GET /status`，`status()` 由 `GET /devices` 组合 | Repository | 8e5ac90 |
+| M9 | 告警处置补 `in_progress`：NEW→认领、ASSIGNED→确认、ACKNOWLEDGED→开始处理；提交处置仅 IN_PROGRESS 可用 | FallJepaApi / LocalDemoApi / Repository / MainViewModel / AlarmDetailScreen / MainActivity | 09f73ef |
+| M10 | 事件回放改用 `POST /events/{id}/playback-url` 取签名地址 | Dtos / FallJepaApi / LocalDemoApi / Repository | 06af6b7 |
+| M12 | WebSocket 对齐：`/api/v1/ws/stream?token=`、信封 `{type,data}`、`ALARM_CREATED/ALARM_ESCALATED` | CloudClient / Dtos / Repository | 3634931 |
+| M4 | 推送 Token 对齐：`POST /push-tokens` + `DELETE /push-tokens/{token_id}`，持久化 token_id | Dtos / FallJepaApi / LocalDemoApi / Repository / BackgroundPush(fcm) | 5526a73 |
+
+## 二、改动文件清单（按文件与要点）
+
+- `network/Dtos.kt`：`PageDto`；`UserDto`（nickname/residentId）；`ResidentDto`；`DeviceDto`；`AlarmDto`（alarmStatus/assigneeUserId）；`EventDto`；`WsEnvelope`（新增 `data`，保留 `type`）；`PlaybackDto`；`PushTokenRequest`/`PushTokenDto`。
+- `network/FallJepaApi.kt`：列表统一 `ApiEnvelope<PageDto<...>>`；`alarms(@Query("alarm_status"))`；新增 `in_progress`、`events/{id}/playback-url`、`push-tokens`；`logout()` 无 body。
+- `network/CloudClient.kt`：`wsUrl()` → `/api/v1/ws/stream` 并按 `?token=` 附带 Access JWT（query 鉴权）。
+- `network/LocalDemoApi.kt`：同步实现新增/变更接口（`inProgress`、`eventPlaybackUrl`、`logout`、`registerPush/unregisterPush`）。
+- `data/FallJepaRepository.kt`：列表读 `items`；`event()` 在无 `video_url` 时调 `playbackUrl()` 填充；`logout()` 按 204；`status()` 由 devices 组合；`registerPush` 返回并保存 `token_id`；`openSocket` 读 `type/data`。
+- `data/MainViewModel.kt`：新增 `startProgress()`；`signOut` 调 `repo.logout()`。
+- `ui/screens/AlarmDetailScreen.kt`：操作栏按告警状态机显示，提交处置仅 `IN_PROGRESS` 可点。
+- `MainActivity.kt`：`AlarmDetailScreen(onStartProgress = { vm.startProgress(...) })`。
+- `push/BackgroundPush.kt`（`src/fcm` 变体）：注册上报 `platform=ANDROID`+`app_version`，持久化 `token_id`，注销用 `token_id`；`src/noFcm` 变体保持空实现。
+
+## 三、未完成项
+- **M11**：视频由 WebRTC 切后端 MJPEG（改动大，建议具备 SDK 时改+编译一体推进）。
+- **M13**：应用更新（启动调 `/app-updates/check`、登录上报 `/app-installs`）。
+- **M14**：家属邀请页面。
+
+## 四、编译验证步骤
+
+1. **安装 Android SDK**：用 Android Studio 首次启动安装；在 `mobile/android/local.properties` 生成 `sdk.dir=...`。
+2. **打开工程**：Android Studio 打开 `mobile/android`，等待 Gradle Sync 完成。
+3. **指定云端地址**：`BuildConfig.CLOUD_BASE` 来自 Gradle 属性 `FJ_CLOUD_BASE`（默认 `http://10.0.2.2:8080`，即模拟器访问宿主机）。
+   ```bash
+   # 方式一：命令行传入
+   gradlew.bat assembleDebug -PFJ_CLOUD_BASE=https://<server-host>:8443
+   # 方式二：写入 gradle 属性文件后直接 Build > Make Project
+   ```
+4. **编译 Debug 包（走 FCM 源集）**：
+   ```bash
+   cd mobile/android
+   gradlew.bat assembleDebug            # 产物 app/build/outputs/apk/debug/
+   ```
+5. **运行单元测试**（覆盖 DTO 映射与枚举解析等）：
+   ```bash
+   gradlew.bat testDebugUnitTest
+   ```
+   现有单测：`DtoConversionTest`、`EnumParsingTest`、`SnapshotStoreTest`、`SnapshotPayloadTest`、`ElapsedLabelTest`。
+6. **离线演示变体**（`OFFLINE_DEMO=true`，不连后端，使用本地演示数据）：构建 `preview` 变体 `gradlew.bat assemblePreview`。
+
+## 五、联调注意
+- **明文/自签证书**：`AndroidManifest.xml` 已设 `usesCleartextTraffic="true"`，可直接连 `http` 或自签 `https` 后端；若改用系统信任校验，需在 `network_security_config` 放行自签 CA。
+- **WS 鉴权**：走 `/api/v1/ws/stream?token=<AccessJWT>` 的 query 参数（浏览器/WS 不能设 Header），非 Bearer Header。
+- **推送**：FCM 需自备 Firebase 工程；无 Firebase 时使用 `noFcm` 源集（`BackgroundPush` 为空实现，仅用 WS 通知）。
+- **端到端**：登录使用后端 seed 的家属演示账号（口令见 `backend/app/seed.py`）；设备/告警数据来自云端。
+
+## 六、验证边界（重要）
+本机**无 Android SDK**，以上改动**未编译、未运行**，仅完成以下静态校验：
+- 括号/圆括号平衡（逐文件）；
+- 符号一致性（新增方法/字段/路径调用点对齐）；
+- **`FallJepaApi` 19 个方法在 `LocalDemoApi` 均有一一 `override`（无遗漏）**；
+- 无残留旧签名/旧字段直用。
+
+请务必在 Android Studio 编译后按以下清单回归：
+1. 登录 / 登出（logout 走 204，无解析异常）；
+2. 告警：认领 → 确认 → 开始处理 → 提交处置；未到 `IN_PROGRESS` 时不得直接 `resolve`（否则后端 409）；
+3. 事件回放：能取到并播放 `playback-url` 签名地址；
+4. 实时告警：WS `/ws/stream` 收到 `{type,data}` 并弹出通知；
+5. 推送：注册返回 `token_id`、注销按 `token_id` 生效。
