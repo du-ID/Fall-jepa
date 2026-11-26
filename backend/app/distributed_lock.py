@@ -31,7 +31,8 @@ def _client_or_none():
         return None
 
     if _client is None or _client_url != settings.redis_url:
-        _client = redis.Redis.from_url(settings.redis_url, decode_responses=True)
+        # 强制 RESP2：兼容不支持 HELLO 的 Redis 5.0（华为 DCS 5.0）
+        _client = redis.Redis.from_url(settings.redis_url, decode_responses=True, protocol=2)
         _client_url = settings.redis_url
     return _client
 

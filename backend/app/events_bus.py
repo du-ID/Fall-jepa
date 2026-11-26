@@ -56,7 +56,8 @@ class EventBus:
 
         while True:
             try:
-                self._redis = Redis.from_url(self._redis_url, decode_responses=True)
+                # 强制 RESP2：华为 DCS Redis 5.0 不支持 HELLO 命令（HELLO 为 Redis 6.0+ 的 RESP3 握手）
+                self._redis = Redis.from_url(self._redis_url, decode_responses=True, protocol=2)
                 self._pubsub = self._redis.pubsub()
                 await self._pubsub.subscribe(self._redis_channel)
                 self._listener_task = asyncio.create_task(self._listen_redis())

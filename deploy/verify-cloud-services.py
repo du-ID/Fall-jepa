@@ -138,7 +138,7 @@ async def check_redis() -> None:
 
     from redis.asyncio import Redis
 
-    client = Redis.from_url(url, socket_connect_timeout=8, socket_timeout=8)
+    client = Redis.from_url(url, socket_connect_timeout=8, socket_timeout=8, protocol=2)
     try:
         pong = await client.ping()
         info = await client.info("server")
@@ -151,8 +151,8 @@ async def check_redis() -> None:
         await client.aclose()
 
     print("\n[5/5] Redis 广播与锁")
-    subscriber = Redis.from_url(url, socket_connect_timeout=8, socket_timeout=8)
-    publisher = Redis.from_url(url, socket_connect_timeout=8, socket_timeout=8)
+    subscriber = Redis.from_url(url, socket_connect_timeout=8, socket_timeout=8, protocol=2)
+    publisher = Redis.from_url(url, socket_connect_timeout=8, socket_timeout=8, protocol=2)
     channel = "falljepa:verify:broadcast"
     payload = f"verify-{int(time.time())}"
     try:
