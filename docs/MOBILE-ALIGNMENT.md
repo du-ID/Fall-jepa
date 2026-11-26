@@ -3,7 +3,7 @@
 > 适用：`mobile/android`（Android / Kotlin + Compose，applicationId `com.falljepa.mobile`，versionName `1.0`）。
 > 背景：mobile 为他人交付模块，契约**以后端为准**；本机无 Android SDK，所有改动仅做静态校验，**必须在 Android Studio 编译后回归**。联调服务器地址在本文档中以 `<server-host>` 代替，勿写死公网 IP。
 
-## 一、已完成对齐项（M1–M13）
+## 一、已完成对齐项（M1–M14，M11 视频待 SDK）
 
 | 编号 | 内容 | 主要文件 | 提交 |
 |---|---|---|---|
@@ -19,6 +19,7 @@
 | M12 | WebSocket 对齐：`/api/v1/ws/stream?token=`、信封 `{type,data}`、`ALARM_CREATED/ALARM_ESCALATED` | CloudClient / Dtos / Repository | 3634931 |
 | M4 | 推送 Token 对齐：`POST /push-tokens` + `DELETE /push-tokens/{token_id}`，持久化 token_id | Dtos / FallJepaApi / LocalDemoApi / Repository / BackgroundPush(fcm) | 5526a73 |
 | M13 | 应用更新：`GET /app-updates/check`（公开）+ `POST /app-installs`（登录后）；新增 `AppInstallReporter` | Dtos / FallJepaApi / LocalDemoApi / Repository / AppInstallReporter / MainActivity | 4291ffd |
+| M14 | 家属邀请：登录页「凭邀请码注册激活」`POST /auth/register-by-invite`，注册即登录 | Dtos / FallJepaApi / LocalDemoApi / Repository / MainViewModel / LoginScreen / MainActivity | ef53e2a |
 
 ## 二、改动文件清单（按文件与要点）
 
@@ -33,11 +34,11 @@
 - `push/BackgroundPush.kt`（`src/fcm` 变体）：注册上报 `platform=ANDROID`+`app_version`，持久化 `token_id`，注销用 `token_id`；`src/noFcm` 变体保持空实现。
 - `data/AppInstallReporter.kt`（新增）：登录后上报安装（`install_key/os_version/device_model`）、启动检查更新；version 规范化为 `x.y.z`；`MainActivity` 登录后调 `report()`、启动调 `check()`。
 - `network/Dtos.kt` 另含 `AppReleaseDto`/`AppUpdateCheckDto`/`InstallReportRequest`；`FallJepaApi`/`Repository` 另含 `checkAppUpdate`/`reportAppInstall`。
+- `ui/screens/LoginScreen.kt` + `data/MainViewModel.kt`（M14）：登录页「我有邀请码」注册模式；`Repository.registerByInvite`、`vm.registerByInvite` 复用登录的 token 保存。
 
 ## 三、未完成项
 - **M11**：视频由 WebRTC 切后端 MJPEG（改动大，建议具备 SDK 时改+编译一体推进）。
 
-- **M14**：家属邀请页面。
 
 ## 四、编译验证步骤
 
