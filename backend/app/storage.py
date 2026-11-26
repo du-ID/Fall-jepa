@@ -95,6 +95,7 @@ def _client():
     global _s3_client
     if _s3_client is None:
         import boto3
+        from botocore.config import Config
 
         if not settings.s3_bucket:
             raise RuntimeError("未配置 S3_BUCKET")
@@ -104,6 +105,14 @@ def _client():
             aws_access_key_id=settings.s3_access_key,
             aws_secret_access_key=settings.s3_secret_key,
             region_name=settings.s3_region,
+            # 华为 OBS 要求 virtual-hosted 风格（bucket.endpoint），否则报 VirtualHostDomainRequired；
+            # boto3 1.36+ 默认对上传做 CRC32/aws-chunked 校验，OBS 不兼容会报 XAmzContentSHA256Mismatch
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "virtual"},
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
         )
     return _s3_client
 
