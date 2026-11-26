@@ -159,12 +159,12 @@ class MainViewModel(
         alarmActionJob?.cancel()
         closeSocket?.invoke()
         closeSocket = null
-        val refreshToken = TokenStore.refreshToken
+
         signOutJob = viewModelScope.launch {
             _state.value = UiState(signedOut = true)
             try {
                 withTimeoutOrNull(2500) { beforeLogout() }
-                if (refreshToken != null) withTimeoutOrNull(2500) { repo.logout(refreshToken) }
+                withTimeoutOrNull(2500) { repo.logout() }
             } finally {
                 TokenStore.clear()
                 cache?.clear()

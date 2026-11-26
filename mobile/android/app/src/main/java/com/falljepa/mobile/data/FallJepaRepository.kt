@@ -53,8 +53,17 @@ class FallJepaRepository {
             }
         }
 
-    suspend fun logout(refreshToken: String): Outcome<Any> =
-        call { api.logout(RefreshRequest(refreshToken)) }
+    suspend fun logout(): Outcome<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val resp = api.logout()
+            if (resp.isSuccessful) Outcome.Ok(Unit)
+            else Outcome.Err("HTTP_${resp.code()}", "退出登录失败")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Outcome.Err(classify(e), friendly(e))
+        }
+    }
 
     suspend fun registerPush(installationId: String, token: String): Outcome<Any> =
         call { api.registerPush(installationId, PushRegistration(token)) }
@@ -92,8 +101,20 @@ class FallJepaRepository {
         }
 
     // ---- reads ---------------------------------------------------------
+    // 后端无 GET /status：由设备列表组合出实时状态（取第一台设备）。
     suspend fun status(): Outcome<LiveStatus> =
-        call { api.status() }.map { it.toModel() }
+        call { api.devices() }.map { page ->
+            val d = page.items.firstOrNull()
+            LiveStatus(
+                residentId = null,
+                deviceId = d?.deviceId,
+                deviceStatus = d?.status ?: "OFFLINE",
+                risk = d?.risk ?: 0.0,
+                riskLevel = RiskLevel.from(d?.riskLevel),
+                modelVersion = d?.modelVersion,
+                updatedAt = System.currentTimeMillis(),
+            )
+        }
 
     // Raw DTO reads, used only by the offline cache: the cache stores the wire shape so a
     // cached render and a live render go through exactly the same mapping code.

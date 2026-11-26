@@ -16,7 +16,7 @@ interface FallJepaApi {
     suspend fun refresh(@Body body: RefreshRequest): ApiEnvelope<LoginData>
 
     @POST("api/v1/auth/logout")
-    suspend fun logout(@Body body: RefreshRequest): ApiEnvelope<Any>
+    suspend fun logout(): retrofit2.Response<Unit>
 
     @PUT("api/v1/push/registrations/{installationId}")
     suspend fun registerPush(
