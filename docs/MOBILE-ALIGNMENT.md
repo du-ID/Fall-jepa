@@ -3,7 +3,7 @@
 > 适用：`mobile/android`（Android / Kotlin + Compose，applicationId `com.falljepa.mobile`，versionName `1.0`）。
 > 背景：mobile 为他人交付模块，契约**以后端为准**；本机无 Android SDK，所有改动仅做静态校验，**必须在 Android Studio 编译后回归**。联调服务器地址在本文档中以 `<server-host>` 代替，勿写死公网 IP。
 
-## 一、已完成对齐项（M1–M12）
+## 一、已完成对齐项（M1–M13）
 
 | 编号 | 内容 | 主要文件 | 提交 |
 |---|---|---|---|
@@ -18,6 +18,7 @@
 | M10 | 事件回放改用 `POST /events/{id}/playback-url` 取签名地址 | Dtos / FallJepaApi / LocalDemoApi / Repository | 06af6b7 |
 | M12 | WebSocket 对齐：`/api/v1/ws/stream?token=`、信封 `{type,data}`、`ALARM_CREATED/ALARM_ESCALATED` | CloudClient / Dtos / Repository | 3634931 |
 | M4 | 推送 Token 对齐：`POST /push-tokens` + `DELETE /push-tokens/{token_id}`，持久化 token_id | Dtos / FallJepaApi / LocalDemoApi / Repository / BackgroundPush(fcm) | 5526a73 |
+| M13 | 应用更新：`GET /app-updates/check`（公开）+ `POST /app-installs`（登录后）；新增 `AppInstallReporter` | Dtos / FallJepaApi / LocalDemoApi / Repository / AppInstallReporter / MainActivity | 4291ffd |
 
 ## 二、改动文件清单（按文件与要点）
 
@@ -30,10 +31,12 @@
 - `ui/screens/AlarmDetailScreen.kt`：操作栏按告警状态机显示，提交处置仅 `IN_PROGRESS` 可点。
 - `MainActivity.kt`：`AlarmDetailScreen(onStartProgress = { vm.startProgress(...) })`。
 - `push/BackgroundPush.kt`（`src/fcm` 变体）：注册上报 `platform=ANDROID`+`app_version`，持久化 `token_id`，注销用 `token_id`；`src/noFcm` 变体保持空实现。
+- `data/AppInstallReporter.kt`（新增）：登录后上报安装（`install_key/os_version/device_model`）、启动检查更新；version 规范化为 `x.y.z`；`MainActivity` 登录后调 `report()`、启动调 `check()`。
+- `network/Dtos.kt` 另含 `AppReleaseDto`/`AppUpdateCheckDto`/`InstallReportRequest`；`FallJepaApi`/`Repository` 另含 `checkAppUpdate`/`reportAppInstall`。
 
 ## 三、未完成项
 - **M11**：视频由 WebRTC 切后端 MJPEG（改动大，建议具备 SDK 时改+编译一体推进）。
-- **M13**：应用更新（启动调 `/app-updates/check`、登录上报 `/app-installs`）。
+
 - **M14**：家属邀请页面。
 
 ## 四、编译验证步骤
