@@ -1,0 +1,21 @@
+# 复制为 local.properties 后按需修改。本文件为脱敏模板可入库；
+# 复制生成的 local.properties 已在 mobile/android/.gitignore 中忽略，不会提交。
+#
+# 1) Android SDK 路径（Android Studio 首次打开工程通常会提示并自动写入）
+sdk.dir=C:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
+#
+# 2) 云端后端地址（App 的 BuildConfig.CLOUD_BASE 来源）。
+#    - 模拟器访问宿主机后端：http://10.0.2.2:8080
+#    - 真机访问云端：https://<server-host>:8443
+#    注意：该项从 local.properties 读取，不是 Gradle 的 -P 参数。
+FJ_CLOUD_BASE=http://10.0.2.2:8080
+#
+# 3) 可选：Edge 信令与媒体地址模板（默认值即可）
+#FJ_EDGE_SIGNALING_BASE=http://10.0.2.2:8090
+#FJ_MEDIA_URL_TEMPLATE=rtsp://10.0.2.2:8554/live/{device}
+#
+# 4) 可选：Release 签名（不填则仅能打 debug；release 打包时才需要）
+#FJ_STORE_FILE=release.jks
+#FJ_STORE_PASSWORD=
+#FJ_KEY_ALIAS=
+#FJ_KEY_PASSWORD=

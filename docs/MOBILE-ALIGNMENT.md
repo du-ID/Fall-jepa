@@ -40,23 +40,22 @@
 
 1. **安装 Android SDK**：用 Android Studio 首次启动安装；在 `mobile/android/local.properties` 生成 `sdk.dir=...`。
 2. **打开工程**：Android Studio 打开 `mobile/android`，等待 Gradle Sync 完成。
-3. **指定云端地址**：`BuildConfig.CLOUD_BASE` 来自 Gradle 属性 `FJ_CLOUD_BASE`（默认 `http://10.0.2.2:8080`，即模拟器访问宿主机）。
-   ```bash
-   # 方式一：命令行传入
-   gradlew.bat assembleDebug -PFJ_CLOUD_BASE=https://<server-host>:8443
-   # 方式二：写入 gradle 属性文件后直接 Build > Make Project
-   ```
-4. **编译 Debug 包（走 FCM 源集）**：
+3. **配置 `local.properties`**（参考 `mobile/android/local.properties.example`，复制为 `local.properties`）：
+   - `sdk.dir=...`：Android SDK 路径（Android Studio 首次打开通常自动写入）；
+   - `FJ_CLOUD_BASE=https://<server-host>:8443`（真机）或 `http://10.0.2.2:8080`（模拟器访问宿主机）。
+   注意：`BuildConfig.CLOUD_BASE` 来自 **`local.properties` 的 `FJ_CLOUD_BASE`**，**不是** Gradle `-P` 参数（`build.gradle.kts` 用 `fjProps.getProperty` 读取该文件）。
+4. **编译 Debug 包**（Gradle 8.9 / JDK 17 / compileSdk 34）：
    ```bash
    cd mobile/android
    gradlew.bat assembleDebug            # 产物 app/build/outputs/apk/debug/
    ```
+   > 推送源集：`firebaseMessagingEnabled = file("app/google-services.json").isFile`。**默认无 `google-services.json` 走 `src/noFcm`**（`BackgroundPush` 空实现），`assembleDebug` **不编译** `src/fcm/BackgroundPush.kt`。要验证 M4 的 FCM 改动，请放入 Firebase 的 `app/google-services.json` 触发 `src/fcm` 源集。
 5. **运行单元测试**（覆盖 DTO 映射与枚举解析等）：
    ```bash
    gradlew.bat testDebugUnitTest
    ```
    现有单测：`DtoConversionTest`、`EnumParsingTest`、`SnapshotStoreTest`、`SnapshotPayloadTest`、`ElapsedLabelTest`。
-6. **离线演示变体**（`OFFLINE_DEMO=true`，不连后端，使用本地演示数据）：构建 `preview` 变体 `gradlew.bat assemblePreview`。
+6. **离线演示变体**（`OFFLINE_DEMO=true`，不连后端，使用本地演示数据）：`gradlew.bat assembleDebug -PfjOfflineDemo=true`（生成 applicationId 后缀 `.preview` 的 debug 包）。
 
 ## 五、联调注意
 - **明文/自签证书**：`AndroidManifest.xml` 已设 `usesCleartextTraffic="true"`，可直接连 `http` 或自签 `https` 后端；若改用系统信任校验，需在 `network_security_config` 放行自签 CA。
