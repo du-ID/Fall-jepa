@@ -66,6 +66,19 @@ interface FallJepaApi {
     @POST("api/v1/events/{id}/playback-url")
     suspend fun eventPlaybackUrl(@Path("id") id: String): ApiEnvelope<PlaybackDto>
 
+    // ---- app updates ----------------------------------------------------
+    @GET("api/v1/app-updates/check")
+    suspend fun checkAppUpdate(
+        @Query("platform") platform: String,
+        @Query("version") version: String,
+        @Query("build_number") buildNumber: Int,
+        @Query("channel") channel: String = "STABLE",
+        @Query("install_key") installKey: String? = null,
+    ): ApiEnvelope<AppUpdateCheckDto>
+
+    @POST("api/v1/app-installs")
+    suspend fun reportAppInstall(@Body body: InstallReportRequest): ApiEnvelope<Any>
+
     // ---- live video -----------------------------------------------------
     @POST("api/v1/live/session")
     suspend fun liveSession(@Query("device_id") deviceId: String): ApiEnvelope<LiveSessionDto>

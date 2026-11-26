@@ -29,6 +29,7 @@ import com.falljepa.mobile.ui.theme.FjSpace
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.falljepa.mobile.data.MainViewModel
+import com.falljepa.mobile.data.AppInstallReporter
 import com.falljepa.mobile.data.AlarmState
 import com.falljepa.mobile.data.RiskLevel
 import com.falljepa.mobile.push.AlarmNotifier
@@ -208,6 +209,12 @@ private fun FallJepaApp(
     }
     LaunchedEffect(state.booting, state.signedOut, notificationsEnabled, state.socketConnected) {
         if (!BuildConfig.OFFLINE_DEMO && !state.booting && !state.signedOut && notificationsEnabled) BackgroundPush.register(context)
+    }
+    LaunchedEffect(state.booting, state.signedOut) {
+        if (!BuildConfig.OFFLINE_DEMO && !state.booting && !state.signedOut) AppInstallReporter.report(context)
+    }
+    LaunchedEffect(Unit) {
+        if (!BuildConfig.OFFLINE_DEMO) AppInstallReporter.check(context)
     }
     if (showNotificationPrompt && !state.signedOut) {
         fun dismissPrompt() {

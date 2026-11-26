@@ -260,3 +260,33 @@ data class PushTokenRequest(
 data class PushTokenDto(
     @SerializedName("token_id") val tokenId: String? = null,
 )
+/* ------------------------------------------------------------------ *
+ *  App updates / installs (M13)
+ * ------------------------------------------------------------------ */
+data class AppReleaseDto(
+    @SerializedName("app_release_id") val appReleaseId: String? = null,
+    @SerializedName("version") val version: String? = null,
+    @SerializedName("build_number") val buildNumber: Int = 0,
+    @SerializedName("artifact_url") val artifactUrl: String? = null,
+    @SerializedName("release_notes") val releaseNotes: String? = null,
+    @SerializedName("force_update") val forceUpdate: Boolean = false,
+    @SerializedName("min_supported_version") val minSupportedVersion: String? = null,
+)
+
+data class AppUpdateCheckDto(
+    @SerializedName("update_available") val updateAvailable: Boolean = false,
+    @SerializedName("force") val force: Boolean = false,
+    @SerializedName("reason") val reason: String? = null,
+    @SerializedName("rollout_percent") val rolloutPercent: Int = 0,
+    @SerializedName("latest") val latest: AppReleaseDto? = null,
+)
+
+data class InstallReportRequest(
+    @SerializedName("install_key") val installKey: String,
+    @SerializedName("platform") val platform: String = "ANDROID",
+    @SerializedName("channel") val channel: String = "STABLE",
+    @SerializedName("app_version") val appVersion: String,
+    @SerializedName("build_number") val buildNumber: Int = 0,
+    @SerializedName("os_version") val osVersion: String? = null,
+    @SerializedName("device_model") val deviceModel: String? = null,
+)

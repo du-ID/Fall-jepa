@@ -150,6 +150,12 @@ internal object LocalDemoApi : FallJepaApi {
         feedback = alarm.result?.let { FeedbackDto(it, alarm.notes) },
     )
 
+    override suspend fun checkAppUpdate(
+        platform: String, version: String, buildNumber: Int, channel: String, installKey: String?,
+    ): ApiEnvelope<AppUpdateCheckDto> = ok(AppUpdateCheckDto(updateAvailable = false, reason = "NO_RELEASE"))
+
+    override suspend fun reportAppInstall(body: InstallReportRequest): ApiEnvelope<Any> = ok(Unit)
+
     override suspend fun liveSession(deviceId: String): ApiEnvelope<LiveSessionDto> =
         fail("LOCAL_DEMO", "手机体验版播放本机演示录像")
 }

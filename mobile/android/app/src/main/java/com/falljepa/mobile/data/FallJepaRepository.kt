@@ -164,6 +164,19 @@ class FallJepaRepository {
             dto.url?.let { url -> base?.resolve(url)?.toString() ?: url }
         }
 
+    // ---- app updates ---------------------------------------------------
+    suspend fun checkAppUpdate(
+        platform: String,
+        version: String,
+        buildNumber: Int,
+        channel: String = "STABLE",
+        installKey: String? = null,
+    ): Outcome<AppUpdateCheckDto> =
+        call { api.checkAppUpdate(platform, version, buildNumber, channel, installKey) }
+
+    suspend fun reportAppInstall(body: InstallReportRequest): Outcome<Any> =
+        call { api.reportAppInstall(body) }
+
     // ---- alarm actions -------------------------------------------------
     suspend fun assign(id: String): Outcome<Alarm> =
         call { api.assign(id) }.map { it.toModel() }
