@@ -17,6 +17,8 @@ credentials*.csv
 !.env.production.example
 backend/.env.docker
 backend/.env.local
+edge/config.json
+edge/instances/
 
 # --- 运行时数据 ---
 *.db
