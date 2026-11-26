@@ -36,7 +36,7 @@ class Response:
 class ModelUpdateTest(TestCase):
     def test_verified_install_rejection_and_rollback(self):
         archive = bundle({"B41_clip.onnx": b"clip fixture", "B41_head.onnx": b"head fixture"})
-        metadata = dict(model_version="1.4.0", url="https://example.test/model.zip",
+        metadata = dict(model_version="1.4.0", artifact_url="https://example.test/model.zip",
                         sha256=sha256(archive).hexdigest(), size_bytes=len(archive), min_edge_version="1.0.0")
         with TemporaryDirectory(dir=Path("edge/.build").resolve(), ignore_cleanup_errors=True) as temp:
             root = Path(temp)

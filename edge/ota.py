@@ -63,7 +63,7 @@ class ModelUpdates:
         size = payload.get("size_bytes")
         if size is not None and (type(size) is not int or not 0 < size <= MAX_BYTES):
             raise ValueError("模型包大小超出限制")
-        url = urlsplit(payload["url"])
+        url = urlsplit(payload["artifact_url"])
         if url.scheme != "https" or not url.hostname or url.username or url.password:
             raise ValueError("模型下载需使用 HTTPS")
         self.root.mkdir(parents=True, exist_ok=True)
@@ -75,7 +75,7 @@ class ModelUpdates:
             extracted.mkdir()
             digest, downloaded = hashlib.sha256(), 0
             try:
-                with requests.get(payload["url"], stream=True, timeout=(5, 30), allow_redirects=False) as response:
+                with requests.get(payload["artifact_url"], stream=True, timeout=(5, 30), allow_redirects=False) as response:
                     if response.status_code != 200:
                         raise RuntimeError(f"模型下载失败（HTTP {response.status_code}）")
                     with archive.open("wb") as output:

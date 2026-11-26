@@ -27,35 +27,33 @@ TOPICS = {
     "HEARTBEAT": "heartbeat",
     "DEVICE_STATUS": "status",
     "TELEMETRY": "telemetry",
-    "RISK_UPDATE": "telemetry",
+    "RISK_UPDATE": "risk",
     "EVENT_CREATED": "event",
-    "ALARM_CREATED": "alarm",
     "COMMAND": "command",
-    "COMMAND_RESULT": "command",
+    "COMMAND_RESULT": "command/result",
     "MODEL_UPDATE": "ota",
-    "UPDATE_RESULT": "ota",
+    "UPDATE_RESULT": "ota/result",
 }
 INBOUND = {"COMMAND", "MODEL_UPDATE"}
-DURABLE = {"EVENT_CREATED", "ALARM_CREATED", "COMMAND_RESULT", "UPDATE_RESULT"}
+DURABLE = {"EVENT_CREATED", "COMMAND_RESULT", "UPDATE_RESULT"}
 CONTRACTS = Path(__file__).resolve().parent.parent / "common" / "contracts"
 SCHEMA_ORIGIN = "https://falljepa.local/contracts/"
 
 
-@lru_cache(maxsize=1)
-def _validator() -> Draft202012Validator:
-    schemas = CONTRACTS / "json-schema"
-    specs = {
-        f"json-schema/{path.name}": json.loads(path.read_text(encoding="utf-8"))
-        for path in schemas.glob("*.schema.json")
-    }
-    enums = json.loads((CONTRACTS / "enums" / "enums.yaml").read_text(encoding="utf-8"))
-    filename = "json-schema/edge-mqtt-envelope.schema.json"
-    edge_envelope = {**specs[filename], "$id": SCHEMA_ORIGIN + filename}
-    specs["enums/enums.yaml"] = {"$schema": edge_envelope["$schema"], **enums}
-    registry = Registry().with_resources(
-        (SCHEMA_ORIGIN + name, Resource.from_contents(spec)) for name, spec in specs.items()
-    )
-    return Draft202012Validator(edge_envelope, registry=registry, format_checker=FormatChecker())
+# 各 message_type 允许的 payload 字段，必须与 common/sdk/python/falljepa_contracts/models.py 对齐
+# （后端 pydantic 使用 extra="forbid"；字段名/集合不一致会被丢弃或 422）。
+ALLOWED_PAYLOAD = {
+    "HEARTBEAT": {"agent_version", "model_version", "uptime_s", "device_type", "platform"},
+    "DEVICE_STATUS": {"device_status", "reason", "error_code", "reported_at"},
+    "TELEMETRY": {"fps", "cpu_percent", "gpu_percent", "memory_percent", "disk_free_mb", "queue_depth", "agent_version", "model_version", "inferred_at"},
+    "RISK_UPDATE": {"resident_id", "camera_id", "room_id", "risk", "risk_level", "model_version", "inferred_at"},
+    "EVENT_CREATED": {"event_id", "resident_id", "camera_id", "room_id", "risk", "risk_level", "model_version", "created_at", "video_expected"},
+    "COMMAND": {"command_id", "command_type", "parameters", "issued_at", "expires_at"},
+    "MODEL_UPDATE": {"deployment_id", "model_id", "model_version", "artifact_url", "sha256", "size_bytes", "min_edge_version", "issued_at", "expires_at"},
+    "COMMAND_RESULT": {"command_id", "result", "error_code", "message", "finished_at"},
+    "UPDATE_RESULT": {"deployment_id", "model_version", "from_version", "result", "error_code", "message", "rolled_back", "finished_at"},
+}
+_ENVELOPE_KEYS = ("protocol_version", "message_id", "message_type", "device_id", "trace_id", "published_at", "payload")
 
 
 def topic_for(message_type: str, device_id: str) -> str:
@@ -63,16 +61,18 @@ def topic_for(message_type: str, device_id: str) -> str:
 
 
 def validate_message(message: dict, topic: str | None = None) -> None:
-    _validator().validate(message)
-    device_id = message["device_id"]
-    payload = message["payload"]
-    if topic is not None and topic != topic_for(message["message_type"], device_id):
+    missing = [key for key in _ENVELOPE_KEYS if key not in message]
+    if missing:
+        raise ValidationError(f"envelope missing fields: {missing}")
+    message_type = message["message_type"]
+    allowed = ALLOWED_PAYLOAD.get(message_type)
+    if allowed is None:
+        raise ValidationError(f"unsupported message_type: {message_type}")
+    extra = set(message["payload"]) - allowed
+    if extra:
+        raise ValidationError(f"payload for {message_type} has unexpected fields: {sorted(extra)}")
+    if topic is not None and topic != topic_for(message_type, message["device_id"]):
         raise ValidationError("Message type or device does not match its MQTT topic")
-    if "device_id" in payload and payload["device_id"] != device_id:
-        raise ValidationError("Payload device does not match its envelope")
-    if message["message_type"] in {"MODEL_UPDATE", "UPDATE_RESULT"}:
-        if "device_ids" in payload and device_id not in payload["device_ids"]:
-            raise ValidationError("Payload target devices do not include its envelope device")
 
 
 def envelope(message_type: str, device_id: str, payload: dict, trace_id: str | None = None) -> dict:

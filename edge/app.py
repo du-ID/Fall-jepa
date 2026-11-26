@@ -17,6 +17,7 @@ from .config import SourceConfig
 from .enrollment import redeem_enrollment
 from .relay import RelayPublisher
 from .risk import RiskEngine
+from . import VERSION
 from .runtime import MODEL_VERSION, InferenceWorker, resolve_model_dir
 from .ota import ModelUpdates
 from .store import EventStore
@@ -28,6 +29,14 @@ LOG = logging.getLogger("edge")
 
 def unix_ms():
     return time.time_ns() // 1_000_000
+
+
+def _semver(value):
+    """把 'ICT-v1.0-B41_HEAD' 之类模型版本归一化为后端要求的 x.y.z。"""
+    import re
+
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", value or "")
+    return f"{match.group(1)}.{match.group(2)}.{match.group(3) or 0}" if match else "1.0.0"
 
 
 class EdgeService:
@@ -289,7 +298,7 @@ class EdgeService:
                                 risk=result.score, risk_level=result.level, model_version=prediction.model_version)
                 interval = {"SAFE": 4.0, "WARNING": 1.0, "CRITICAL": .5}[result.level]
                 if result.level != last_level or last_telemetry is None or item.source_seconds - last_telemetry >= interval:
-                    self.bridge.send("RISK_UPDATE", {**identity, "inferred_at": item.captured_at})
+                    self.bridge.send("RISK_UPDATE", {**identity, "model_version": _semver(identity.get("model_version")), "inferred_at": item.captured_at})
                     last_telemetry, last_level = item.source_seconds, result.level
                 if result.critical_entered:
                     self.create_event(identity, item)
@@ -310,7 +319,7 @@ class EdgeService:
 
     def create_event(self, identity, item):
         event_id = str(uuid4())
-        payload = {**identity, "created_at": item.captured_at, "event_id": event_id}
+        payload = {**identity, "model_version": _semver(identity.get("model_version")), "created_at": item.captured_at, "event_id": event_id, "video_expected": True}
         self.update_state(event=payload)
         if self.settings.values["sound_alert"] and os.name == "nt":
             import winsound
@@ -356,11 +365,15 @@ class EdgeService:
                     if state["inference"] == "error":
                         status = "ERROR"
                     now = unix_ms()
-                    metrics = dict(device_status=status, last_seen=now, model_version=state["model"],
-                                   fps=state["fps"] if ready else None, cpu=cpu, memory=memory, gpu=None)
-                    self.bridge.send("HEARTBEAT", metrics)
-                    self.bridge.send("DEVICE_STATUS", metrics)
-                    self.bridge.send("TELEMETRY", metrics)
+                    model_version = _semver(state["model"])
+                    self.bridge.send("HEARTBEAT", dict(agent_version=VERSION, model_version=model_version,
+                                                       device_type="EDGE", platform="WINDOWS"))
+                    self.bridge.send("DEVICE_STATUS", dict(device_status=status, reported_at=now))
+                    self.bridge.send("TELEMETRY", dict(fps=state["fps"] if ready else None,
+                                                       cpu_percent=round(cpu * 100, 1),
+                                                       memory_percent=round(memory * 100, 1),
+                                                       agent_version=VERSION, model_version=model_version,
+                                                       inferred_at=now))
                 counter += 1
             except Exception:
                 LOG.exception("Health sample failed")
@@ -406,10 +419,12 @@ class EdgeService:
         is_ota = message["message_type"] == "MODEL_UPDATE"
         if is_ota:
             request_id, result_type = payload["deployment_id"], "UPDATE_RESULT"
-            result = dict(deployment_id=request_id, model_id=payload["model_id"], device_ids=[self.device])
+            result = dict(deployment_id=request_id,
+                          model_version=_semver(payload.get("model_version")),
+                          rolled_back=False)
         else:
             request_id, result_type = payload["command_id"], "COMMAND_RESULT"
-            result = dict(command_id=request_id, device_id=self.device, command_type=payload["command_type"])
+            result = dict(command_id=request_id)
         existing = self.store.command_receipt(request_id)
         if existing:
             if not relay:
@@ -433,13 +448,15 @@ class EdgeService:
                 if relay and self.idle.is_set():
                     raise ValueError("请先启动视频源")
                 self.reset.set()
-            result.update(status="SUCCEEDED")
+            result.update(result="SUCCESS", finished_at=unix_ms())
         except (ValueError, TypeError, KeyError, RuntimeError, OSError) as error:
             safe_message = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__
             if "://" in safe_message:
                 safe_message = "操作失败，详见 Edge 日志"
             LOG.warning("%s failed (%s)", result_type, type(error).__name__)
-            result.update(status="FAILED", message=safe_message[:300])
+            result.update(result="FAILED", finished_at=unix_ms(), message=safe_message[:300])
+            if is_ota:
+                result["rolled_back"] = True
         receipt = envelope(result_type, self.device, result, message.get("trace_id"))
         if relay:
             self.store.save_command_receipt(request_id, receipt)
