@@ -1,0 +1,86 @@
+{
+  "INVALID_REQUEST": {
+    "http_status": 400,
+    "description": "Request format or parameter is invalid"
+  },
+  "AUTH_INVALID_CREDENTIALS": {
+    "http_status": 401,
+    "description": "Username or password is invalid"
+  },
+  "AUTH_TOKEN_EXPIRED": {
+    "http_status": 401,
+    "description": "Token expired"
+  },
+  "AUTH_UNAUTHENTICATED": {
+    "http_status": 401,
+    "description": "Bearer token missing or invalid"
+  },
+  "AUTH_FORBIDDEN": {
+    "http_status": 403,
+    "description": "Role or resource scope does not grant access"
+  },
+  "DEVICE_NOT_FOUND": {
+    "http_status": 404,
+    "description": "Device not found"
+  },
+  "EVENT_NOT_FOUND": {
+    "http_status": 404,
+    "description": "Event not found"
+  },
+  "ALARM_NOT_FOUND": {
+    "http_status": 404,
+    "description": "Alarm not found"
+  },
+  "MODEL_NOT_FOUND": {
+    "http_status": 404,
+    "description": "Model not found"
+  },
+  "VIDEO_UNAVAILABLE": {
+    "http_status": 404,
+    "description": "Video unavailable"
+  },
+  "DEVICE_OFFLINE": {
+    "http_status": 409,
+    "description": "Device offline"
+  },
+  "ALARM_STATE_CONFLICT": {
+    "http_status": 409,
+    "description": "Action cannot be applied to current alarm state"
+  },
+  "INTERNAL_ERROR": {
+    "http_status": 500,
+    "description": "Internal server error"
+  },
+  "CLOUD_UNAVAILABLE": {
+    "http_status": 503,
+    "description": "Cloud service temporarily unavailable"
+  },
+  "CAMERA_NOT_FOUND": {
+    "http_status": 404,
+    "description": "Camera not found"
+  },
+  "USER_NOT_FOUND": {
+    "http_status": 404,
+    "description": "User not found"
+  },
+  "NOT_FOUND": {
+    "http_status": 404,
+    "description": "Route not found"
+  },
+  "METHOD_NOT_ALLOWED": {
+    "http_status": 405,
+    "description": "Method is not allowed on this route"
+  },
+  "ENROLLMENT_NOT_FOUND": {
+    "http_status": 404,
+    "description": "Enrollment identifier is unavailable in the caller's scope"
+  },
+  "ENROLLMENT_STATE_CONFLICT": {
+    "http_status": 409,
+    "description": "Action cannot be applied to the current enrollment state"
+  },
+  "ENROLLMENT_CODE_INVALID": {
+    "http_status": 404,
+    "description": "Enrollment code cannot be redeemed"
+  }
+}

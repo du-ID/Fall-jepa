@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fall-JEPA Edge MQTT Envelope",
+  "description": "Draft for MQTT integration. Cloud to PC WebSocket messages continue to use envelope.schema.json.",
+  "type": "object",
+  "properties": {
+    "protocol_version": {"const": "1.0"},
+    "message_id": {"type": "string", "format": "uuid"},
+    "message_type": {
+      "enum": [
+        "HEARTBEAT", "DEVICE_STATUS", "TELEMETRY", "RISK_UPDATE", "EVENT_CREATED",
+        "ALARM_CREATED", "COMMAND", "COMMAND_RESULT", "MODEL_UPDATE", "UPDATE_RESULT"
+      ]
+    },
+    "device_id": {"type": "string", "format": "uuid"},
+    "trace_id": {"type": "string", "format": "uuid"},
+    "published_at": {"type": "integer", "minimum": 0},
+    "payload": {"type": "object"}
+  },
+  "required": ["protocol_version", "message_id", "message_type", "device_id", "trace_id", "published_at", "payload"],
+  "allOf": [
+    {
+      "if": {"properties": {"message_type": {"enum": ["HEARTBEAT", "DEVICE_STATUS", "TELEMETRY"]}}},
+      "then": {"properties": {"payload": {"$ref": "device_status.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"message_type": {"const": "RISK_UPDATE"}}},
+      "then": {"properties": {"payload": {"$ref": "risk_update.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"message_type": {"const": "EVENT_CREATED"}}},
+      "then": {"properties": {"payload": {"$ref": "event_created.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"message_type": {"const": "ALARM_CREATED"}}},
+      "then": {"properties": {"payload": {"$ref": "alarm.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"message_type": {"const": "COMMAND"}}},
+      "then": {"properties": {"payload": {"$ref": "edge-command-request.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"message_type": {"const": "COMMAND_RESULT"}}},
+      "then": {"properties": {"payload": {"$ref": "command.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"message_type": {"const": "MODEL_UPDATE"}}},
+      "then": {"properties": {"payload": {"$ref": "edge-model-update.schema.json"}}}
+    },
+    {
+      "if": {"properties": {"message_type": {"const": "UPDATE_RESULT"}}},
+      "then": {"properties": {"payload": {"$ref": "deployment.schema.json"}}}
+    }
+  ]
+}

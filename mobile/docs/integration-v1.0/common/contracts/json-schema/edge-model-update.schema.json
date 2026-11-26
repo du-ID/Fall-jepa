@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Edge model update intent",
+  "description": "Draft for MQTT integration. Routing fields are validated by transport. Edge validates artifact metadata separately and returns UPDATE_RESULT on rejection.",
+  "type": "object",
+  "properties": {
+    "deployment_id": {"type": "string", "format": "uuid"},
+    "model_id": {"type": "string", "format": "uuid"},
+    "device_ids": {
+      "type": "array",
+      "items": {"type": "string", "format": "uuid"},
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "url": {"description": "Required for successful update. HTTPS URL of the model ZIP."},
+    "sha256": {"description": "Required for successful update. SHA-256 hex digest of the ZIP, not of its individual members."},
+    "model_version": {"description": "Required for successful update. Model version such as 1.2.3."},
+    "size_bytes": {"description": "Optional size of the ZIP in bytes."},
+    "min_edge_version": {"description": "Optional minimum supported Edge software version."}
+  },
+  "required": ["deployment_id", "model_id"]
+}

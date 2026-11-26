@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "alarm_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "device_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "resident_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "$ref": "../enums/enums.yaml#/AlarmStatus"
+    },
+    "risk_level": {
+      "$ref": "../enums/enums.yaml#/RiskLevel"
+    },
+    "created_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "camera_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "room_name": {
+      "type": "string"
+    },
+    "resident_name": {
+      "type": "string"
+    },
+    "risk": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "handler_user_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "updated_at": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "acknowledged_at": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "resolved_at": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "result": {
+      "anyOf": [
+        {
+          "$ref": "../enums/enums.yaml#/EventResult"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "../enums/enums.yaml#/AlarmStatus"
+          },
+          "created_at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "handler_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "created_at"
+        ]
+      }
+    }
+  },
+  "required": [
+    "alarm_id",
+    "event_id",
+    "device_id",
+    "resident_id",
+    "status",
+    "risk_level",
+    "created_at"
+  ]
+}

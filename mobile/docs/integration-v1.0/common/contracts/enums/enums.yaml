@@ -1,0 +1,98 @@
+{
+  "RiskLevel": {
+    "type": "string",
+    "enum": [
+      "SAFE",
+      "WARNING",
+      "CRITICAL"
+    ]
+  },
+  "DeviceStatus": {
+    "type": "string",
+    "enum": [
+      "ONLINE",
+      "OFFLINE",
+      "DEGRADED",
+      "ERROR"
+    ]
+  },
+  "AlarmStatus": {
+    "type": "string",
+    "enum": [
+      "NEW",
+      "ASSIGNED",
+      "ACKNOWLEDGED",
+      "IN_PROGRESS",
+      "RESOLVED"
+    ]
+  },
+  "EventResult": {
+    "type": "string",
+    "enum": [
+      "CONFIRMED_FALL",
+      "FALSE_ALARM",
+      "NEAR_FALL",
+      "NO_PERSON",
+      "DEVICE_ERROR",
+      "UNKNOWN"
+    ]
+  },
+  "Role": {
+    "type": "string",
+    "enum": [
+      "SYSTEM_ADMIN",
+      "ORGANIZATION_ADMIN",
+      "CARE_STAFF",
+      "FAMILY",
+      "VIEWER"
+    ]
+  },
+  "CommandType": {
+    "type": "string",
+    "enum": [
+      "UPDATE_CONFIG",
+      "RESTART_INFERENCE",
+      "PING"
+    ]
+  },
+  "OperationStatus": {
+    "type": "string",
+    "enum": [
+      "PENDING",
+      "SUCCEEDED",
+      "FAILED"
+    ]
+  },
+  "ModelStage": {
+    "type": "string",
+    "enum": [
+      "PRODUCTION",
+      "CANDIDATE",
+      "ARCHIVED"
+    ]
+  },
+  "EnrollmentTarget": {
+    "type": "string",
+    "enum": ["MOBILE", "EDGE"]
+  },
+  "EnrollmentStatus": {
+    "type": "string",
+    "enum": ["PENDING", "REDEEMED", "REVOKED", "EXPIRED"]
+  },
+  "EnrollmentMobileRole": {
+    "type": "string",
+    "enum": ["CARE_STAFF", "FAMILY", "VIEWER"]
+  },
+  "PcWebSocketMessageType": {
+    "type": "string",
+    "enum": [
+      "DEVICE_STATUS",
+      "RISK_UPDATE",
+      "EVENT_CREATED",
+      "ALARM_CREATED",
+      "ALARM_UPDATED",
+      "COMMAND_RESULT",
+      "UPDATE_RESULT"
+    ]
+  }
+}

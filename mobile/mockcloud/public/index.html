@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fall-JEPA · 监控台</title>
+<link rel="preload" href="/fonts/inter-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin-600.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+/* ---------- font ---------- */
+@font-face { font-family:'Inter'; src:url('/fonts/inter-latin-400.woff2') format('woff2'); font-weight:400; font-display:swap; }
+@font-face { font-family:'Inter'; src:url('/fonts/inter-latin-500.woff2') format('woff2'); font-weight:500; font-display:swap; }
+@font-face { font-family:'Inter'; src:url('/fonts/inter-latin-600.woff2') format('woff2'); font-weight:600; font-display:swap; }
+@font-face { font-family:'Inter'; src:url('/fonts/inter-latin-700.woff2') format('woff2'); font-weight:700; font-display:swap; }
+
+/* ---------- tokens ---------- */
+:root{
+  --bg:#0c0e11;
+  --bg-raise:#12151a;
+  --bg-panel:#161a20;
+  --bg-panel-2:#1a1f26;
+  --hair:#232932;
+  --hair-soft:#1a1f26;
+  --text:#e8ebef;
+  --text-2:#b3bcc7;
+  --text-3:#8a939f;
+  --accent:#4fd1c5;     /* safe / alive — teal */
+  --warn:#e8a33d;       /* watch / warning — amber */
+  --danger:#e05d4f;     /* critical — red */
+  --info:#5b8def;
+  --good-bg:rgba(79,209,197,.10);
+  --warn-bg:rgba(232,163,61,.12);
+  --danger-bg:rgba(224,93,79,.13);
+  --radius:10px;
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:var(--font);
+  background:var(--bg);
+  color:var(--text);
+  font-size:14px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  display:flex;
+  min-height:100vh;
+}
+::selection{background:rgba(79,209,197,.28)}
+/* scrollbar */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#2a313c;border-radius:6px;border:2px solid var(--bg)}
+::-webkit-scrollbar-thumb:hover{background:#38404d}
+::-webkit-scrollbar-track{background:transparent}
+*:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:4px}
+
+/* ---------- layout ---------- */
+.sidebar{
+  width:208px;flex-shrink:0;
+  background:var(--bg-raise);
+  border-right:1px solid var(--hair);
+  display:flex;flex-direction:column;
+  padding:16px 12px;
+  gap:2px;
+}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 10px 18px}
+.brand-mark{
+  width:30px;height:30px;border-radius:8px;flex-shrink:0;
+  background:linear-gradient(135deg,#e05d4f,#4fd1c5); /* signal gradients / pulse */
+  position:relative;
+}
+.brand-name{font-weight:700;font-size:14px;letter-spacing:-.01em}
+.brand-sub{font-size:10.5px;color:var(--text-3);font-weight:500}
+.nav-item{
+  display:flex;align-items:center;gap:11px;
+  padding:9px 10px;border-radius:8px;
+  color:var(--text-2);font-weight:500;font-size:13.5px;
+  cursor:pointer;border:1px solid transparent;
+  user-select:none;
+}
+.nav-item:hover{background:var(--bg-panel);color:var(--text)}
+.nav-item svg{width:17px;height:17px;stroke:var(--text-3);flex-shrink:0}
+.nav-item:hover svg{stroke:var(--text-2)}
+.nav-item.active{background:var(--bg-panel);color:var(--text);border-color:var(--hair)}
+.nav-item.active svg{stroke:var(--accent)}
+.nav-item .badge{
+  margin-left:auto;background:var(--danger-bg);color:var(--danger);
+  font-size:11px;font-weight:600;padding:1px 8px;border-radius:99px;
+}
+.nav-item .badge[hidden]{display:none}
+.nav-sep{height:1px;background:var(--hair-soft);margin:12px 6px}
+.nav-foot{margin-top:auto;padding:10px;font-size:11px;color:var(--text-3)}
+.nav-foot .user{color:var(--text-2);font-weight:500;display:flex;align-items:center;gap:8px}
+.nav-foot .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 rgba(79,209,197,.5)}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+
+/* topbar */
+.topbar{
+  height:56px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 24px;gap:20px;
+  background:var(--bg-raise);
+  border-bottom:1px solid var(--hair);
+}
+.topbar .crumb{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.topbar .crumb .sep{color:var(--text-3)}
+.topbar .crumb .path{color:var(--text-3);font-weight:400}
+.conn{
+  display:flex;align-items:center;gap:7px;
+  font-size:12px;color:var(--text-2);font-weight:500;
+  padding:5px 11px;border-radius:99px;border:1px solid var(--hair);background:var(--bg-panel);
+}
+.conn .dot{width:7px;height:7px;border-radius:50%;background:var(--text-3)}
+.conn.online .dot{background:var(--accent);box-shadow:0 0 6px rgba(79,209,197,.6)}
+.conn.offline .dot{background:var(--danger)}
+.conn .time{color:var(--text-3);font-variant-numeric:tabular-nums}
+
+/* content */
+.content{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:22px}
+/* let the overview fill the viewport height so the fold isn't half-empty */
+.content > .grid{flex:1 1 auto;min-height:0}
+.content > .grid.cols-2{grid-auto-rows:minmax(0,1fr)}
+@media(min-height:760px){
+  .content > #overviewExtra{min-height:200px}
+}
+
+/* status band — the first thing you see */
+.statusband{
+  display:flex;align-items:center;gap:20px;
+  background:var(--bg-panel);
+  border:1px solid var(--hair);
+  border-radius:var(--radius);
+  padding:20px 24px;
+}
+.statusband .risk-ind{
+  width:60px;height:60px;border-radius:50%;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;
+  position:relative;
+  background:conic-gradient(var(--ring-color,var(--accent)) calc(var(--ring-pct,0) * 1%), var(--ring-track,#252c36) 0);
+}
+.statusband .risk-ind::after{
+  content:'';position:absolute;inset:5px;border-radius:50%;background:var(--bg-panel);
+}
+.statusband .risk-ind span{position:relative;z-index:1}
+.statusband .risk-gauge{flex-shrink:0}
+.statusband .meta{min-width:0}
+.statusband .meta .label{font-size:12px;color:var(--text-3);font-weight:500}
+.statusband .meta .who{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.statusband .meta .sub{font-size:12.5px;color:var(--text-2)}
+.statusband .status-word{
+  font-size:13px;font-weight:600;letter-spacing:.06em;
+  text-transform:uppercase;
+}
+.statusband .spacer{flex:1}
+.statusband .stat{text-align:right}
+.statusband .stat .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.statusband .stat .k{font-size:11.5px;color:var(--text-3);font-weight:500;margin-top:1px}
+.live{
+  display:flex;align-items:center;gap:7px;
+  font-size:12px;font-weight:600;color:var(--danger);
+}
+.live .pulse{width:8px;height:8px;border-radius:50%;background:var(--danger);animation:pulse 1.8s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(224,93,79,.5)}70%{box-shadow:0 0 0 7px rgba(224,93,79,0)}100%{box-shadow:0 0 0 0 rgba(224,93,79,0)}}
+
+/* grid */
+.grid{display:grid;gap:18px}
+.grid.cols-2{grid-template-columns:1fr 1fr}
+.grid.cols-3{grid-template-columns:1.4fr 1fr 1fr}
+.panel{
+  background:var(--bg-panel);
+  border:1px solid var(--hair);
+  border-radius:var(--radius);
+  overflow:hidden;
+  display:flex;flex-direction:column;
+}
+.panel-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:15px 20px 13px;
+}
+.panel-head .t{font-weight:600;font-size:14px}
+.panel-head .s{font-size:11.5px;color:var(--text-3);font-weight:500}
+.panel-body{padding:0 20px 18px}
+
+/* risk curve (SVG) */
+.chart-wrap{position:relative;flex:1;min-height:180px}
+.panel-body.chart-body{display:flex;flex-direction:column;height:100%}
+#riskChart{flex:1;min-height:180px;width:100%;display:block}
+.curve-y{
+  position:absolute;left:-34px;top:0;bottom:0;
+  display:flex;flex-direction:column;justify-content:space-between;
+  font-size:11.5px;color:var(--text-2);font-variant-numeric:tabular-nums;
+  text-align:right;width:28px;
+}
+.curve-y .spark-y{width:0}
+.axis-label{font-size:11.5px;color:var(--text-2);font-weight:500;margin-top:8px}
+.legend{display:flex;gap:16px;margin-top:12px;font-size:12.5px;color:var(--text-2)}
+.legend .item{display:flex;align-items:center;gap:7px}
+.legend .sw{width:10px;height:3px;border-radius:2px}
+
+/* alarm rows */
+.alarm-row{
+  display:flex;align-items:flex-start;gap:14px;
+  padding:13px 0;
+  border-top:1px solid var(--hair-soft);
+}
+.alarm-row:last-of-type{border-bottom:1px solid var(--hair-soft)}
+.alarm-row .sev{
+  width:26px;height:26px;border-radius:7px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  font-size:12px;font-weight:700;
+}
+.alarm-row .body{flex:1;min-width:0}
+.alarm-row .head{display:flex;align-items:center;gap:9px}
+.alarm-row .head .name{font-weight:600;font-size:13.5px}
+.alarm-row .head .state{font-size:10.5px;font-weight:600;letter-spacing:.04em;padding:1px 7px;border-radius:99px;border:1px solid}
+.alarm-row .desc{font-size:12.5px;color:var(--text-2);margin-top:3px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.alarm-row .foot{display:flex;gap:14px;margin-top:6px;font-size:11.5px;color:var(--text-3)}
+.alarm-row .time{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px;color:var(--text-3)}
+.empty{
+  padding:34px 10px;text-align:center;color:var(--text-3);font-size:13px;
+}
+.empty .big{font-size:30px;display:block;margin-bottom:8px;opacity:.5}
+
+/* states pills */
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;font-variant-numeric:tabular-nums}
+.pill.safe{color:var(--accent);background:var(--good-bg)}
+.pill.warning{color:var(--warn);background:var(--warn-bg)}
+.pill.critical{color:var(--danger);background:var(--danger-bg)}
+
+/* event table */
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{
+  text-align:left;font-weight:500;font-size:11px;color:var(--text-3);
+  letter-spacing:.05em;text-transform:uppercase;
+  padding:9px 12px;border-bottom:1px solid var(--hair);
+}
+tbody td{padding:11px 12px;border-bottom:1px solid var(--hair-soft);font-variant-numeric:tabular-nums}
+tbody tr:hover td{background:var(--bg-panel-2)}
+tbody tr:last-child td{border-bottom:none}
+td .muted{color:var(--text-3)}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.tbadge{display:inline-flex;align-items:center;gap:6px}
+.tbadge .sq{width:8px;height:8px;border-radius:2px;flex-shrink:0}
+
+/* metrics row */
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--hair-soft);border-radius:8px;overflow:hidden}
+.metric{background:var(--bg-panel);padding:14px 16px}
+.metric .mk{font-size:11px;color:var(--text-3);font-weight:500;letter-spacing:.04em}
+.metric .mv{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:4px;line-height:1.1}
+.metric .mu{font-size:11px;color:var(--text-3);font-weight:500;margin-left:2px}
+.metric .bar{height:3px;border-radius:2px;background:var(--hair);margin-top:9px;overflow:hidden}
+.metric .bar i{display:block;height:100%;border-radius:2px;transition:width .4s ease}
+.recent-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--hair-soft);cursor:pointer}
+.recent-row:first-child{border-top:none}
+.recent-row:hover .rname{color:var(--text)}
+.recent-row .rsq{width:8px;height:8px;border-radius:2px;flex-shrink:0}
+.recent-row .rname{font-size:13px;font-weight:500;flex:1;transition:color .15s}
+.recent-row .rrisk{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.recent-row .rtime{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;width:64px;text-align:right}
+
+/* device tiles */
+.dev-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.dev{
+  background:var(--bg-panel-2);border:1px solid var(--hair);border-radius:9px;
+  padding:15px 16px;display:flex;flex-direction:column;gap:10px;
+}
+.dev .top{display:flex;align-items:center;justify-content:space-between}
+.dev .nm{font-weight:600;font-size:13.5px}
+.dev .st{font-size:10.5px;font-weight:600;letter-spacing:.05em}
+.dev .row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--text-2)}
+.dev .row .k{color:var(--text-3)}
+.dev .met{display:flex;gap:12px;margin-top:2px;font-size:11.5px;color:var(--text-3)}
+.dev .met .m{display:flex;align-items:center;gap:4px}
+.dev .met .m b{color:var(--text-2);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* forms (filter bar) */
+.mini-form{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+select,.btn,.seg{
+  font-family:var(--font);font-size:12.5px;color:var(--text-2);
+  background:var(--bg-panel-2);border:1px solid var(--hair);
+  border-radius:7px;padding:7px 11px;font-weight:500;
+}
+select:focus{border-color:var(--accent);outline:none}
+.btn{cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.btn:hover{background:var(--bg-panel);border-color:#33404d}
+.btn.primary{background:var(--accent);color:#06211f;border-color:transparent;font-weight:600}
+.btn.primary:hover{background:#5fe0d3}
+.btn.ghost-danger{color:var(--danger);border-color:transparent}
+.btn.ghost-danger:hover{background:var(--danger-bg)}
+.seg{display:inline-flex;padding:4px;gap:2px}
+.seg button{
+  font-family:var(--font);font-size:12px;font-weight:500;color:var(--text-2);
+  background:transparent;border:none;padding:5px 12px;border-radius:5px;cursor:pointer;
+}
+.seg button.active{background:var(--bg-raise);color:var(--text)}
+.seg button:hover:not(.active){color:var(--text)}
+
+/* detail drawer */
+.drawer{
+  position:fixed;inset:0;background:rgba(4,5,7,.55);backdrop-filter:blur(2px);
+  display:none;align-items:flex-start;justify-content:flex-end;z-index:50;
+}
+.drawer.open{display:flex}
+.drawer .card{
+  width:min(520px,94vw);height:100%;background:var(--bg-panel);
+  border-left:1px solid var(--hair);
+  padding:24px;overflow-y:auto;
+  animation:slidein .22s ease-out;
+}
+@keyframes slidein{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+.drawer .card h3{font-size:16px;font-weight:600;margin-bottom:16px}
+.drawer .kv{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--hair-soft);font-size:13px}
+.drawer .kv .k{color:var(--text-3)}
+.drawer .actions{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
+.drawer .close{
+  position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:8px;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text-2);
+}
+.drawer .close:hover{background:var(--bg-panel-2);color:var(--text)}
+
+/* responsive */
+@media(max-width:1100px){
+  .grid.cols-3{grid-template-columns:1fr 1fr}
+  .grid.cols-2{grid-template-columns:1fr}
+}
+@media(max-width:760px){
+  .sidebar{display:none}
+  .statusband{flex-wrap:wrap}
+  .grid.cols-3{grid-template-columns:1fr}
+  .content{padding:16px}
+  .topbar{padding:0 16px}
+}
+</style>
+</head>
+<body>
+<!-- sidebar -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark"></div>
+    <div>
+      <div class="brand-name">Fall-JEPA</div>
+      <div class="brand-sub">Cloud Monitor</div>
+    </div>
+  </div>
+  <div class="nav-item active" data-nav>
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+    总览
+  </div>
+  <div class="nav-item" data-nav="alarms">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+    告警中心
+    <span class="badge" id="alarmBadge" hidden>0</span>
+  </div>
+  <div class="nav-item" data-nav="events">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2"/></svg>
+    事件记录
+  </div>
+  <div class="nav-item" data-nav="devices">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+    设备状态
+  </div>
+  <div class="nav-sep"></div>
+  <div class="nav-item" data-nav="models">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg>
+    模型服务
+  </div>
+  <div class="nav-foot">
+    <div class="user"><span class="dot"></span> family · FAMILY</div>
+    <div style="margin-top:8px">Fall-JEPA Cloud · 演示环境</div>
+  </div>
+</aside>
+
+<!-- main -->
+<div class="main">
+  <div class="topbar">
+    <div class="crumb"><span>监控台</span></div>
+    <div class="conn online" id="conn">
+      <span class="dot"></span><span id="connText">已连接</span>
+      <span class="time" id="clock"></span>
+    </div>
+  </div>
+
+  <div class="content">
+    <!-- status band -->
+    <section class="statusband" id="statusband">
+      <div class="risk-gauge">
+        <div class="risk-ind" id="riskInd"></div>
+        <div style="font-size:10.5px;color:var(--text-3);text-align:center;margin-top:5px;font-weight:500">跌倒风险</div>
+      </div>
+      <div class="meta">
+        <div class="label">当前监控 · <span id="devName">客厅摄像头</span></div>
+        <div class="who" id="whoName">张奶奶</div>
+        <div class="sub" id="devMeta">— · B-301</div>
+      </div>
+      <div class="status-word" id="statusWord" style="margin-left:8px">—</div>
+      <div class="spacer"></div>
+      <div>
+        <div class="live" id="liveTag"><span class="pulse"></span>实时</div>
+        <div class="stat" style="margin-top:6px"><div class="v" id="modelVer">v1.3.0</div><div class="k">模型版本</div></div>
+      </div>
+    </section>
+
+    <!-- overview grid -->
+    <div class="grid cols-2">
+      <section class="panel">
+        <div class="panel-head">
+          <div class="t">风险趋势</div>
+          <div class="s">近 2 分钟 · 实时</div>
+        </div>
+        <div class="panel-body chart-body">
+          <div class="chart-wrap" style="margin-left:34px;">
+            <div class="curve-y" id="curveY"></div>
+            <svg id="riskChart" viewBox="0 0 760 260" preserveAspectRatio="none"></svg>
+          </div>
+          <div class="legend">
+            <div class="item"><span class="sw" style="background:var(--text-2)"></span>风险值</div>
+            <div class="item"><span class="sw" style="background:var(--accent)"></span>安全阈值</div>
+            <div class="item"><span class="sw" style="background:var(--danger)"></span>危险阈值</div>
+            <div class="item" style="margin-left:auto;color:var(--text-3);font-variant-numeric:tabular-nums">-2min · -1min · 现在</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div class="t">实时告警</div>
+          <div class="s">WebSocket</div>
+        </div>
+        <div class="panel-body" id="alarmsList" style="padding-top:0">
+          <div class="empty"><span class="big">—</span>暂无未处理告警<br><span style="font-size:12px">当风险达到 CRITICAL 时，新的告警会实时出现</span></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- overview: system metrics + recent events (fills the fold) -->
+    <div class="grid cols-2" id="overviewExtra">
+      <section class="panel">
+        <div class="panel-head"><div class="t">运行指标</div><div class="s">Edge · 实时</div></div>
+        <div class="panel-body">
+          <div class="metrics" id="metricsGrid"></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="t">最近事件</div>
+          <div class="s" style="cursor:pointer;color:var(--accent)" onclick="document.querySelector('[data-nav=events]').click()">全部 →</div>
+        </div>
+        <div class="panel-body" id="recentEvents" style="padding-top:0"></div>
+      </section>
+    </div>
+
+    <!-- table panels (hidden until nav) -->
+    <section class="panel" id="eventsPanel" hidden>
+      <div class="panel-head">
+        <div class="t">事件记录</div>
+        <div class="mini-form" style="gap:8px">
+          <select id="eventFilter"><option value="">全部风险</option><option>SAFE</option><option>WATCH</option><option>WARNING</option><option>CRITICAL</option></select>
+          <button class="btn" id="refreshEvents">刷新</button>
+        </div>
+      </div>
+      <div class="panel-body" style="padding:0 0 4px">
+        <table>
+          <thead><tr><th>时间</th><th>居住者</th><th>风险</th><th>级别</th><th>模型</th><th>视频</th><th class="num">查看</th></tr></thead>
+          <tbody id="eventsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" id="devicesPanel" hidden>
+      <div class="panel-head"><div class="t">设备状态</div><div class="s">MQTT 心跳</div></div>
+      <div class="panel-body"><div class="dev-grid" id="devGrid"></div></div>
+    </section>
+
+    <section class="panel" id="alarmsPanel" hidden>
+      <div class="panel-head"><div class="t">全部告警</div><div class="s">状态流转</div></div>
+      <div class="panel-body" style="padding-top:0" id="allAlarms"></div>
+    </section>
+
+    <section class="panel" id="modelsPanel" hidden>
+      <div class="panel-head"><div class="t">模型服务</div><div class="s">OTA</div></div>
+      <div class="panel-body"><div class="dev-grid" id="modelGrid"></div></div>
+    </section>
+  </div>
+</div>
+
+<!-- drawer -->
+<div class="drawer" id="drawer">
+  <div class="card">
+    <div class="close" id="drawerClose">✕</div>
+    <h3 id="drawerTitle">详情</h3>
+    <div id="drawerBody"></div>
+  </div>
+</div>
+
+<script>
+/* ================= state ================= */
+let token=null;
+let cfg={risk:0,risk_level:'—',device:null,resident:null,model:null,online:true};
+let history=[];          // risk history [{t,v}]
+let alarms=[];           // live alarm feed
+let currentNav='overview';
+const MAX_HISTORY=40;
+const levels=['SAFE','WATCH','WARNING','CRITICAL'];
+const boxRadius=1000000;
+
+/* ================= helpers ================= */
+function $(s){return document.querySelector(s)}
+function esc(s){const d=document.createElement('div');d.textContent=String(s==null?'':s);return d.innerHTML}
+function fmtTime(ts){const d=new Date(ts);return d.toLocaleTimeString('zh-CN',{hour12:false})}
+function relTime(ts){const s=(Date.now()-ts)/1000;if(s<60)return '刚刚';if(s<3600)return Math.floor(s/60)+' 分钟前';if(s<86400)return Math.floor(s/3600)+' 小时前';return Math.floor(s/86400)+' 天前'}
+function riskColor(lv){
+  return lv==='CRITICAL'?getCss('--danger'):lv==='WARNING'?getCss('--warn'):lv==='WATCH'?getCss('--info'):getCss('--accent');
+}
+function getCss(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim()}
+function riskLevel(v){if(v==null)return '—';if(v<0.3)return 'SAFE';if(v<0.5)return 'WATCH';if(v<0.7)return 'WARNING';return 'CRITICAL'}
+
+function updateConn(online){
+  const c=$('#conn');c.classList.toggle('online',online);c.classList.toggle('offline',!online);
+  $('#connText').textContent=online?'已连接':'已断开';
+}
+
+/* ================= auth ================= */
+async function login(){
+  const r=await fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'family',password:'demo1234'})});
+  const j=await r.json();
+  if(j.success){token=j.data.access_token;cfg.resident=j.data.user;return true}
+  throw new Error('login failed: '+j.error?.code);
+}
+function auth(){return {Authorization:'Bearer '+token}}
+
+/* ================= data loading ================= */
+async function loadStatus(){
+  const r=await fetch('/api/v1/status',{headers:auth()});const j=await r.json();
+  if(j.success){
+    cfg.risk=j.data.risk;cfg.risk_level=j.data.risk_level;cfg.online=j.data.device_status==='ONLINE';
+    cfg.model=j.data.model_version;pushHistory();
+  }
+}
+async function loadResident(){
+  const r=await fetch('/api/v1/residents',{headers:auth()});const j=await r.json();
+  if(j.success&&j.data.length){cfg.residentFull=j.data[0]}
+}
+async function loadDevices(){
+  const r=await fetch('/api/v1/devices',{headers:auth()});const j=await r.json();
+  if(j.success&&j.data.length){cfg.devices=j.data;
+    const d=j.data[0];$('#devName').textContent=d.name;
+    cfg.device=d;
+    // fetch full device detail (includes telemetry) so metrics have initial values
+    try{
+      const rd=await fetch('/api/v1/devices/'+d.device_id,{headers:auth()});
+      const jd=await rd.json();
+      if(jd.success&&jd.data.telemetry)cfg.telemetry=jd.data.telemetry;
+    }catch(e){}
+  }
+}
+async function loadEvents(){
+  const r=await fetch('/api/v1/events',{headers:auth()});const j=await r.json();
+  if(j.success)cfg.events=j.data;
+}
+async function loadAlarms(){
+  const r=await fetch('/api/v1/alarms',{headers:auth()});const j=await r.json();
+  if(j.success){alarms=j.data.filter(a=>a.state!=='RESOLVED');renderAlarmFeed()}
+}
+async function loadModels(){
+  const r=await fetch('/api/v1/models',{headers:auth()});const j=await r.json();
+  if(j.success)cfg.models=j.data;
+}
+
+/* ================= rendering ================= */
+function pushHistory(){
+  history.push({t:Date.now(),v:cfg.risk});
+  if(history.length>MAX_HISTORY)history.shift();
+}
+function renderStatusBand(){
+  const lv=riskLevel(cfg.risk);
+  const ind=$('#riskInd');
+  const pct=cfg.risk==null?0:Math.round(cfg.risk*100);
+  ind.innerHTML=`<span>${cfg.risk==null?'—':pct+'%'}</span>`;
+  const c=riskColor(lv);
+  ind.style.setProperty('--ring-color',c);
+  ind.style.setProperty('--ring-pct',String(pct));
+  ind.style.color=c;
+  const word=$('#statusWord');word.style.color=c;
+  word.style.background=lv==='CRITICAL'?getCss('--danger-bg'):lv==='WARNING'?getCss('--warn-bg'):lv==='WATCH'?'rgba(91,141,239,.12)':getCss('--good-bg');
+  word.style.borderColor=c;
+  word.textContent=lv==='—'?'—':lv;
+  if(cfg.residentFull){$('#whoName').textContent=cfg.residentFull.name;
+    $('#devMeta').textContent=(cfg.residentFull.room||'—')+' · 护理等级 '+(cfg.residentFull.care_level||'—')}
+  if(cfg.model)$('#modelVer').textContent='v'+cfg.model;
+  $('#liveTag').style.display=lv==='CRITICAL'?'':'none';
+}
+function renderChart(){
+  if(!history.length)return;
+  const svg=$('#riskChart');const W=760,H=260,pad=8;
+  const n=history.length;
+  // dynamic Y ceiling: when risk is low, zoom to keep variation legible (never below 50%)
+  const maxV=Math.max(...history.map(p=>p.v));
+  const ceil=maxV<0.5?0.5:maxV<0.75?0.75:1;
+  const ticks=ceil===1?[100,75,50,25,0]:ceil===0.75?[75,50,25,0]:[50,40,30,20,10,0];
+  const yv=$('#curveY');yv.innerHTML='';
+  ticks.forEach(p=>{const d=document.createElement('div');d.textContent=p+'%';yv.appendChild(d)});
+  const X=i=>pad+(n<=1?W/2:(W-pad*2)*(i/(n-1)));
+  const Y=v=>H-pad-(H-pad*2)*Math.min(1,Math.max(0,v/ceil));
+  const pts=history.map((p,i)=>`${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`);
+  const area=n>1?`M${X(0).toFixed(1)} ${(H-pad)} L${pts.join(' L')} L${X(n-1).toFixed(1)} ${(H-pad)} Z`:'';
+  const warnY=Y(.7),safeY=Y(.3);
+  const lineC='#cfd6df';
+  let out='';
+  if(ceil>=0.75){out+=`<rect x="${pad}" y="${pad}" width="${W-pad*2}" height="${Math.max(0,warnY-pad)}" fill="${getCss('--danger')}" opacity=".05"/>`;}
+  if(safeY>pad)out+=`<line x1="${pad}" x2="${W-pad}" y1="${safeY.toFixed(1)}" y2="${safeY.toFixed(1)}" stroke="${getCss('--accent')}" stroke-width="1.2" stroke-dasharray="4 4" opacity=".85"/>`;
+  if(warnY>pad)out+=`<line x1="${pad}" x2="${W-pad}" y1="${warnY.toFixed(1)}" y2="${warnY.toFixed(1)}" stroke="${getCss('--danger')}" stroke-width="1.2" stroke-dasharray="4 4" opacity=".8"/>`;
+  if(area)out+=`<path d="${area}" fill="${lineC}" opacity=".12"/>`;
+  if(pts.length>=2)out+=`<polyline points="${pts.join(' ')}" fill="none" stroke="${lineC}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const last=history[n-1];const c=riskColor(riskLevel(last.v));
+  out+=`<circle cx="${X(n-1).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="3.5" fill="${c}"/>`;
+  out+=`<circle cx="${X(n-1).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="8" fill="${c}" opacity=".22"/>`;
+  svg.innerHTML=out;
+}
+function statePill(s){
+  const map={NEW:'new',ASSIGNED:'assign',ACKNOWLEDGED:'ack',IN_PROGRESS:'ires',RESOLVED:'done'};
+  const col={new:'var(--danger)',assign:'var(--warn)',ack:'var(--info)',ires:'var(--warn)',done:'var(--accent)'};
+  const bg={new:'var(--danger-bg)',assign:'var(--warn-bg)',ack:'rgba(91,141,239,.12)',ires:'var(--warn-bg)',done:'var(--good-bg)'};
+  const k=map[s]||'new';
+  return `<span class="state" style="color:${col[k]};background:${bg[k]};border-color:${col[k]}">${s}</span>`;
+}
+function renderAlarmFeed(){
+  const box=$('#alarmsList');
+  const open=alarms.filter(a=>a.state!=='RESOLVED').slice(0,5);
+  if(!open.length){
+    // no open alarms: show a compact empty state + recently handled, so the panel earns its space
+    const handled=(cfg.allAlarms||alarms).filter(a=>a.state==='RESOLVED').slice(0,3);
+    let html=`<div style="display:flex;align-items:center;gap:9px;padding:14px 0 12px;color:var(--text-2);font-size:12.5px">
+      <span style="width:8px;height:8px;border-radius:50%;background:var(--accent);flex-shrink:0"></span>
+      当前无未处理告警</div>`;
+    if(handled.length){
+      html+=`<div style="font-size:11px;color:var(--text-3);font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:6px 0 2px;border-top:1px solid var(--hair-soft);margin-top:2px">最近已处理</div>`;
+      html+=handled.map(a=>{
+        const c=riskColor(riskLevel(a.risk));
+        return `<div class="alarm-row" style="cursor:pointer" onclick="openAlarm('${a.alarm_id}')">
+          <div class="sev" style="color:var(--accent);background:var(--good-bg)">✓</div>
+          <div class="body">
+            <div class="head"><span class="name">跌倒风险 · ${esc(a.result||'已处置')}</span></div>
+            <div class="foot"><span>风险 ${Math.round(a.risk*100)}%</span><span>${relTime(a.created_at)}</span></div>
+          </div>
+        </div>`;
+      }).join('');
+    }else{
+      html+=`<div class="empty" style="padding:20px 10px"><span style="font-size:12px">当风险达到 CRITICAL 时，新的告警会实时出现</span></div>`;
+    }
+    box.innerHTML=html;
+    $('#alarmBadge').hidden=true;
+    return;
+  }
+  box.innerHTML=open.map(a=>{
+    const c=riskColor(riskLevel(a.risk));
+    return `<div class="alarm-row" style="cursor:pointer" onclick="openAlarm('${a.alarm_id}')">
+      <div class="sev" style="color:${c};background:${a.risk_level==='CRITICAL'?'var(--danger-bg)':a.risk_level==='WARNING'?'var(--warn-bg)':'transparent'}">${a.risk_level==='CRITICAL'?'!!':'!'}</div>
+      <div class="body">
+        <div class="head"><span class="name">张奶奶</span>${statePill(a.state)}</div>
+        <div class="desc">跌倒风险高 · 建议立即确认</div>
+        <div class="foot"><span>风险 ${Math.round(a.risk*100)}%</span><span>${relTime(a.created_at)}</span></div>
+      </div>
+    </div>`;
+  }).join('');
+  const openN=alarms.filter(a=>a.state!=='RESOLVED').length;
+  $('#alarmBadge').hidden=!openN;$('#alarmBadge').textContent=openN;
+}
+function stateWord(s){const m={NEW:'NEW',ASSIGNED:'处理中',ACKNOWLEDGED:'已确认',IN_PROGRESS:'处理中',RESOLVED:'已解决'};return m[s]||s}
+function renderEvents(){
+  const body=$('#eventsBody');const f=$('#eventFilter').value;
+  let list=[...(cfg.events||[])].sort((a,b)=>b.created_at-a.created_at);
+  if(f)list=list.filter(e=>e.risk_level===f);
+  if(!list.length){body.innerHTML=`<tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:26px">暂无事件</td></tr>`;return}
+  body.innerHTML=list.map(e=>{
+    const c=riskColor(e.risk_level);
+    return `<tr onclick="openEvent('${e.event_id}')" style="cursor:pointer">
+      <td>${fmtTime(e.created_at)}</td>
+      <td>${esc(e.resident_name||'张奶奶')}</td>
+      <td><span style="color:${c};font-weight:600">${Math.round(e.risk*100)}%</span></td>
+      <td><span class="pill ${e.risk_level==='CRITICAL'?'critical':e.risk_level==='WARNING'?'warning':e.risk_level==='WATCH'?'':'safe'}" style="${e.risk_level==='WATCH'?`color:var(--info);background:rgba(91,141,239,.12)`:''}">${esc(e.risk_level)}</span></td>
+      <td class="muted">v${e.model_version}</td>
+      <td class="muted">${e.video_object_key?'有':'—'}</td>
+      <td class="num" style="color:var(--accent)">详情 →</td>
+    </tr>`;
+  }).join('');
+}
+function renderDevices(){
+  const g=$('#devGrid');
+  const devs=cfg.devices||[];
+  if(!devs.length){g.innerHTML=`<div class="empty">暂无设备</div>`;return}
+  g.innerHTML=devs.map(d=>{
+    const online=d.status==='ONLINE';
+    const t=d.telemetry||{};
+    const lv=t.risk_level?t.risk_level:riskLevel(t.risk);
+    const c=riskColor(lv);
+    return `<div class="dev">
+      <div class="top"><span class="nm">${esc(d.name)}</span><span class="st" style="color:${online?getCss('--accent'):getCss('--danger')}">${online?'在线':'离线'}</span></div>
+      <div class="row"><span class="k">设备号</span><span class="muted">${d.device_id.slice(0,8)}</span></div>
+      <div class="row"><span class="k">模型</span><span class="muted">v${t.model_version||'—'}</span></div>
+      <div class="row"><span class="k">风险</span><span style="color:${c};font-weight:600">${lv} · ${Math.round((t.risk||0)*100)}%</span></div>
+      <div class="met">
+        <span class="m">CPU <b>${t.cpu??'—'}%</b></span>
+        <span class="m">GPU <b>${t.gpu??'—'}%</b></span>
+        <span class="m">FPS <b>${t.fps??'—'}</b></span>
+        <span class="m">MEM <b>${t.memory??'—'}%</b></span>
+      </div>
+    </div>`;
+  }).join('');
+}
+function renderMetrics(){
+  const g=$('#metricsGrid');if(!g)return;
+  const t=cfg.telemetry||{};
+  const items=[
+    {k:'CPU',v:t.cpu,pct:t.cpu,c:getCss('--info'),unit:'%'},
+    {k:'GPU',v:t.gpu,pct:t.gpu,c:getCss('--warn'),unit:'%'},
+    {k:'内存',v:t.memory,pct:t.memory,c:getCss('--accent'),unit:'%'},
+    {k:'帧率',v:t.fps,pct:null,c:getCss('--text-2'),unit:'fps',note:t.fps>=20?'流畅':t.fps?'偏低':'—'},
+  ];
+  g.innerHTML=items.map(it=>{
+    const has=it.v!=null;
+    const bar=it.pct==null
+      ? `<div class="mk" style="margin-top:9px;color:${has&&it.v>=20?'var(--accent)':'var(--text-3)'}">${it.note||''}</div>`
+      : `<div class="bar"><i style="width:${has?Math.min(100,it.pct||0):0}%;background:${it.c}"></i></div>`;
+    return `<div class="metric">
+      <div class="mk">${it.k}</div>
+      <div class="mv" style="color:${has?it.c:'var(--text-3)'}">${has?it.v:'—'}<span class="mu">${it.unit}</span></div>
+      ${bar}
+    </div>`;
+  }).join('');
+}
+function renderRecentEvents(){
+  const box=$('#recentEvents');if(!box)return;
+  const list=[...(cfg.events||[])].sort((a,b)=>b.created_at-a.created_at).slice(0,4);
+  if(!list.length){box.innerHTML=`<div class="empty" style="padding:24px 10px">暂无事件</div>`;return}
+  box.innerHTML=list.map(e=>{
+    const c=riskColor(e.risk_level);
+    return `<div class="recent-row" onclick="openEvent('${e.event_id}')">
+      <span class="rsq" style="background:${c}"></span>
+      <span class="rname">跌倒风险检测 · ${esc(e.risk_level)}</span>
+      <span class="rrisk" style="color:${c}">${Math.round(e.risk*100)}%</span>
+      <span class="rtime">${relTime(e.created_at)}</span>
+    </div>`;
+  }).join('');
+}
+function renderModels(){
+  const g=$('#modelGrid');
+  const ms=cfg.models||[];
+  if(!ms.length){g.innerHTML=`<div class="empty">暂无模型</div>`;return}
+  g.innerHTML=ms.map(m=>`<div class="dev">
+    <div class="top"><span class="nm">${esc(m.name)}</span><span class="st" style="color:var(--accent)">${esc(m.status)}</span></div>
+    <div class="row"><span class="k">版本</span><span style="font-weight:600">v${esc(m.model_version)}</span></div>
+    <div class="row"><span class="k">部署</span><span class="muted">${relTime(m.deployed_at)}</span></div>
+  </div>`).join('');
+}
+function renderAllAlarms(){
+  const box=$('#allAlarms');
+  let list=[...(cfg.allAlarms||alarms)].sort((a,b)=>b.created_at-a.created_at);
+  if(!list.length){box.innerHTML=`<div class="empty">暂无告警</div>`;return}
+  box.innerHTML=list.map(a=>{
+    const c=riskColor(riskLevel(a.risk));
+    return `<div class="alarm-row" onclick="openAlarm('${a.alarm_id}')" style="cursor:pointer">
+      <div class="sev" style="color:${c};background:${riskLevel(a.risk)==='CRITICAL'?'var(--danger-bg)':'transparent'}">${riskLevel(a.risk)==='CRITICAL'?'!!':'!'}</div>
+      <div class="body">
+        <div class="head"><span class="name">${esc(a.resident_id?'张奶奶':a.resident_id)}</span>${statePill(a.state)}</div>
+        <div class="desc">风险 ${Math.round(a.risk*100)}% · ${esc(a.result||'待处置')}</div>
+        <div class="foot"><span>${relTime(a.created_at)}</span>${a.handler_name?`<span>处理人 ${esc(a.handler_name)}</span>`:''}</div>
+      </div>
+      <div class="time">${fmtTime(a.created_at)}</div>
+    </div>`;
+  }).join('');
+}
+
+/* detail drawer */
+window.openEvent=async(id)=>{
+  const r=await fetch('/api/v1/events/'+id,{headers:auth()});const j=await r.json();
+  if(!j.success)return;const e=j.data;
+  $('#drawerTitle').textContent='事件详情';
+  $('#drawerBody').innerHTML=`
+    <div class="kv"><span class="k">事件 ID</span><span class="muted">${esc(e.event_id)}</span></div>
+    <div class="kv"><span class="k">时间</span><span>${new Date(e.created_at).toLocaleString('zh-CN',{hour12:false})}</span></div>
+    <div class="kv"><span class="k">风险</span><span style="color:${riskColor(e.risk_level)};font-weight:600">${e.risk_level} · ${Math.round(e.risk*100)}%</span></div>
+    <div class="kv"><span class="k">模型</span><span>v${esc(e.model_version)}</span></div>
+    <div class="kv"><span class="k">录像</span><span>${e.video_url?`已保存`:'—'}</span></div>
+    ${e.feedback?`<div class="kv"><span class="k">反馈</span><span>${esc(e.feedback.result)}</span></div>`:''}
+    <div class="actions">
+      ${e.video_url?`<a class="btn primary" href="${e.video_url}" target="_blank">播放录像</a>`:''}
+      <button class="btn" onclick="document.getElementById('drawer').classList.remove('open')">关闭</button>
+    </div>`;
+  $('#drawer').classList.add('open');
+};
+window.openAlarm=async(id)=>{
+  const r=await fetch('/api/v1/alarms/'+id,{headers:auth()});const j=await r.json();
+  if(!j.success)return;const a=j.data;
+  $('#drawerTitle').textContent='告警详情';
+  $('#drawerBody').innerHTML=`
+    <div class="kv"><span class="k">告警 ID</span><span class="muted">${esc(a.alarm_id)}</span></div>
+    <div class="kv"><span class="k">状态</span><span>${stateWord(a.state)}</span></div>
+    <div class="kv"><span class="k">风险</span><span style="color:${riskColor(riskLevel(a.risk))};font-weight:600">${a.risk_level} · ${Math.round(a.risk*100)}%</span></div>
+    <div class="kv"><span class="k">创建时间</span><span>${new Date(a.created_at).toLocaleString('zh-CN',{hour12:false})}</span></div>
+    ${a.handler_name?`<div class="kv"><span class="k">处理人</span><span>${esc(a.handler_name)}</span></div>`:''}
+    ${a.result?`<div class="kv"><span class="k">结果</span><span>${esc(a.result)}</span></div>`:''}
+    ${a.notes?`<div class="kv"><span class="k">备注</span><span>${esc(a.notes)}</span></div>`:''}
+    <div class="actions">
+      ${['NEW','ASSIGNED','IN_PROGRESS'].includes(a.state)?`<button class="btn primary" onclick="actAlarm('${a.alarm_id}','ack')">确认</button>`:''}
+      ${a.state==='NEW'?`<button class="btn" onclick="actAlarm('${a.alarm_id}','assign')">接手处理</button>`:''}
+      ${['ASSIGNED','ACKNOWLEDGED','IN_PROGRESS','NEW'].includes(a.state)?`<button class="btn" style="border-color:var(--danger);color:var(--danger)" onclick="resolveAlarm('${a.alarm_id}')">处置完成</button>`:''}
+    </div>`;
+  $('#drawer').classList.add('open');
+};
+window.actAlarm=async(id,act)=>{
+  if(!id){return}
+  const r=await fetch(`/api/v1/alarms/${id}/${act==='ack'?'acknowledge':'assign'}`,{method:'POST',headers:{...auth(),'Content-Type':'application/json'},body:'{}'});
+  const j=await r.json();
+  if(j.success){await loadAlarms();await loadAllAlarms();renderAllAlarms();renderAlarmFeed();openAlarm(id)}
+};
+window.resolveAlarm=async(id)=>{
+  const result=prompt('处置结果 (CONFIRMED_FALL / FALSE_ALARM / NEAR_FALL / NO_PERSON / DEVICE_ERROR / UNKNOWN):','FALSE_ALARM');
+  if(!result)return;
+  const r=await fetch(`/api/v1/alarms/${id}/resolve`,{method:'POST',headers:{...auth(),'Content-Type':'application/json'},body:JSON.stringify({result:result.trim(),notes:''})});
+  const j=await r.json();
+  if(j.success){await loadAlarms();await loadAllAlarms();renderAllAlarms();renderAlarmFeed();openAlarm(id)}
+  else alert(j.error?.message||'操作失败');
+};
+$('#drawerClose').addEventListener('click',()=>$('#drawer').classList.remove('open'));
+
+/* ================= nav ================= */
+function showNav(nav){
+  currentNav=nav;
+  document.querySelectorAll('[data-nav]').forEach(el=>el.classList.toggle('active',el.dataset.nav===nav||(nav==='overview'&&!el.dataset.nav)));
+  // breadcrumb
+  const label=nav==='overview'?'监控台':document.querySelector(`[data-nav="${nav}"]`).textContent.trim().replace(/\d+/,'').trim();
+  $('.topbar .crumb').innerHTML=nav==='overview'?'<span>监控台</span>':`<span>监控台</span><span class="sep">/</span><span>${label}</span>`;
+  // all overview blocks (statusband + two grids) visible only on overview
+  const overviewEls=['#statusband','.grid'];
+  const detailPanels={alarms:'#alarmsPanel',events:'#eventsPanel',devices:'#devicesPanel',models:'#modelsPanel'};
+  document.querySelectorAll('#statusband, .grid, #eventsPanel,#devicesPanel,#alarmsPanel,#modelsPanel').forEach(el=>{
+    el.style.display='none';el.hidden=true;
+  });
+  if(nav==='overview'){
+    document.querySelectorAll('#statusband, .grid').forEach(el=>{el.style.display='';el.hidden=false});
+  }else{
+    const p=$(detailPanels[nav]);if(p){p.hidden=false;p.style.display=''}
+  }
+  if(nav==='alarms')renderAllAlarms();
+  if(nav==='events')renderEvents();
+  if(nav==='devices')renderDevices();
+  if(nav==='models')renderModels();
+  if(nav==='overview'){renderMetrics();renderRecentEvents();}
+}
+document.querySelectorAll('[data-nav]').forEach(el=>el.addEventListener('click',()=>showNav(el.dataset.nav||'overview')));
+
+async function loadAllAlarms(){
+  const r=await fetch('/api/v1/alarms',{headers:auth()});const j=await r.json();
+  if(j.success)cfg.allAlarms=j.data;
+}
+
+/* ================= clock & ws ================= */
+setInterval(()=>{$('#clock').textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false})},1000);
+let ws=null,wsRetry=0;
+function connectWS(){
+  const proto=location.protocol==='https:'?'wss':'ws';
+  ws=new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen=()=>{updateConn(true);wsRetry=0};
+  ws.onmessage=e=>{
+    let m;try{m=JSON.parse(e.data)}catch{return}
+    if(m.type==='HELLO')return;
+    if(m.message_type==='TELEMETRY_UPDATE'&&m.payload){
+      cfg.risk=m.payload.risk;cfg.risk_level=m.payload.risk_level;
+      cfg.telemetry=m.payload;
+      if(m.payload.model_version)cfg.model=m.payload.model_version;
+      pushHistory();renderStatusBand();renderChart();renderDevices();renderMetrics();
+    }
+    if(m.message_type==='STATUS_UPDATE'&&m.payload){
+      cfg.risk=m.payload.risk;cfg.risk_level=m.payload.risk_level;cfg.online=m.payload.device_status==='ONLINE';
+      pushHistory();renderStatusBand();renderChart();
+    }
+    if(m.message_type==='ALARM_NEW'){
+      alarms.unshift(m.payload);renderAlarmFeed();loadAllAlarms().then(renderAllAlarms);
+    }
+    if(m.message_type==='PUSH'){
+      loadAllAlarms().then(()=>{renderAllAlarms();renderAlarmFeed()});
+    }
+  };
+  ws.onclose=()=>{updateConn(false);wsRetry++;setTimeout(connectWS,Math.min(6000,1000*wsRetry))};
+  ws.onerror=()=>{};
+}
+
+/* ================= boot ================= */
+(async function init(){
+  try{
+    await login();
+    // fetch all initial state in parallel, then render once on real data
+    await Promise.all([loadStatus(),loadResident(),loadDevices(),loadEvents(),loadAlarms(),loadModels(),loadAllAlarms()]);
+    renderStatusBand();renderDevices();renderChart();renderMetrics();renderRecentEvents();renderAlarmFeed();
+    connectWS();
+    showNav('overview');
+  }catch(e){console.error(e);updateConn(false)}
+})();
+$('#refreshEvents').addEventListener('click',async()=>{await loadEvents();renderEvents()});
+$('#eventFilter').addEventListener('change',renderEvents);
+</script>
+</body>
+</html>

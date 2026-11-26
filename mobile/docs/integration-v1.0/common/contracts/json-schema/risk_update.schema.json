@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "resident_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "camera_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "risk": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "risk_level": {
+      "$ref": "../enums/enums.yaml#/RiskLevel"
+    },
+    "model_version": {
+      "type": "string"
+    },
+    "inferred_at": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "resident_id",
+    "camera_id",
+    "risk",
+    "risk_level",
+    "model_version",
+    "inferred_at"
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "event_created.schema.json",
+  "type": "object",
+  "properties": {
+    "camera_name": {
+      "type": "string"
+    },
+    "room_name": {
+      "type": "string"
+    },
+    "resident_name": {
+      "type": "string"
+    },
+    "video_available": {
+      "type": "boolean"
+    },
+    "video_object_key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "result": {
+      "anyOf": [
+        {
+          "$ref": "../enums/enums.yaml#/EventResult"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "risk_curve": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "inferred_at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "risk": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "inferred_at",
+          "risk"
+        ]
+      }
+    },
+    "alarm_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "../enums/enums.yaml#/AlarmStatus"
+          },
+          "created_at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "handler_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "created_at"
+        ]
+      }
+    },
+    "lead_time_ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "device_id"
+  ]
+}

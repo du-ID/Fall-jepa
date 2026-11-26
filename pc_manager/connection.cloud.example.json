@@ -1,0 +1,5 @@
+{
+  "base_url": "https://<server-host>:8443",
+  "ws_url": "wss://<server-host>:8443/api/v1/ws/stream",
+  "timeout": 8
+}

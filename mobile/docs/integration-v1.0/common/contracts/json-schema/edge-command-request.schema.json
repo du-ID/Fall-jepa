@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Edge command request",
+  "description": "Draft for MQTT integration. Command parameters are interpreted by the receiving Edge version.",
+  "type": "object",
+  "properties": {
+    "command_id": {"type": "string", "format": "uuid"},
+    "device_id": {"type": "string", "format": "uuid"},
+    "command_type": {"$ref": "../enums/enums.yaml#/CommandType"},
+    "parameters": {
+      "type": "object",
+      "description": "UPDATE_CONFIG accepts a risk object with changed fields, or the flat warning_threshold and critical_threshold fields used by PC Manager. Edge validates values and reports rejection in COMMAND_RESULT."
+    },
+    "status": {"const": "PENDING"}
+  },
+  "required": ["command_id", "command_type"]
+}

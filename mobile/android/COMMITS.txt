@@ -1,0 +1,6 @@
+f6306d5 Add handoff document
+5cb0945 Replace glyph icons with drawn ones and give the UI a system
+0817ef1 Fix design-review findings on the alerts screen
+694feb3 Add README and demo script
+4d45a37 Externalise endpoints and persist the session
+9f956ec Initial commit: Fall-JEPA Mobile (member B)

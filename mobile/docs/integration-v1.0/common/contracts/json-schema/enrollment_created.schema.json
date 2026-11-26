@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {"$ref": "enrollment.schema.json#/$defs/record"},
+    {
+      "type": "object",
+      "properties": {
+        "status": {"const": "PENDING"},
+        "enrollment_code": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,128}$"}
+      },
+      "required": ["enrollment_code"]
+    }
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fall-JEPA · 管理控制台</title>
+<style>
+/* ==========================================================================
+   Fall-JEPA PC console — Operate mode.
+   The person using this is watching several rooms at once and needs to spot
+   the one that changed. So: one accent colour, status carried by a 3px edge
+   and a dot rather than by fills, and no chrome that competes with the video.
+   Tokens mirror the Android app so both read as one product.
+   ========================================================================== */
+:root{
+  --bg:#0b0d10; --surface:#14181d; --surface-2:#191e25; --raised:#1e242c;
+  --hairline:#232a33; --hairline-soft:#1a2027;
+  --text:#e9edf2; --text-2:#aeb8c4; --text-3:#7b8592;
+  --safe:#4fd1c5; --watch:#5b8def; --warn:#e8a33d; --crit:#e05d4f;
+  --safe-bg:#122a29; --watch-bg:#131f33; --warn-bg:#2a2114; --crit-bg:#2c1917;
+  --accent:#4fd1c5; --accent-ink:#06211f;
+  --r:10px; --r-lg:14px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--sans);
+  font-size:13.5px; line-height:1.5; -webkit-font-smoothing:antialiased;
+  overflow:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#2a323c;border-radius:9px}
+::-webkit-scrollbar-thumb:hover{background:#36404c}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---- shell ------------------------------------------------------------- */
+.app{display:grid;grid-template-columns:212px 1fr;height:100vh}
+
+.side{
+  background:var(--surface); border-right:1px solid var(--hairline);
+  display:flex; flex-direction:column; padding:16px 0;
+}
+.brand{padding:0 18px 18px; display:flex; align-items:center; gap:9px}
+.brand-mark{
+  width:26px;height:26px;border-radius:7px;background:var(--accent);
+  display:grid;place-items:center;color:var(--accent-ink);
+  font-weight:800;font-size:13px;letter-spacing:-.5px;
+}
+.brand-name{font-weight:650;font-size:14px;letter-spacing:-.2px}
+.brand-sub{font-size:10.5px;color:var(--text-3);letter-spacing:.4px;text-transform:uppercase}
+
+.nav{display:flex;flex-direction:column;gap:1px;padding:0 10px}
+.nav-item{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;
+  color:var(--text-2);font-size:13px;transition:background .12s,color .12s;
+  text-align:left;width:100%;
+}
+.nav-item:hover{background:var(--surface-2);color:var(--text)}
+.nav-item.on{background:var(--raised);color:var(--text);font-weight:550}
+.nav-item .ico{width:16px;height:16px;flex:0 0 16px;opacity:.85}
+.nav-item .count{
+  margin-left:auto;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:99px;
+  background:var(--crit);color:#fff;
+}
+.nav-item .count[hidden]{display:none}
+.nav-group{
+  font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:var(--text-3);
+  padding:16px 20px 6px;font-weight:600;
+}
+
+.side-foot{margin-top:auto;padding:12px 16px 0;border-top:1px solid var(--hairline-soft)}
+.conn{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text-3)}
+.conn-dot{width:6px;height:6px;border-radius:99px;background:var(--crit);flex:0 0 6px}
+.conn.ok .conn-dot{background:var(--safe)}
+.conn.ok{color:var(--text-2)}
+
+/* ---- main -------------------------------------------------------------- */
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+
+.topbar{
+  display:flex;align-items:center;gap:14px;padding:0 22px;height:54px;
+  border-bottom:1px solid var(--hairline);background:var(--bg);flex:0 0 54px;
+}
+.topbar h1{font-size:15px;font-weight:650;letter-spacing:-.2px}
+.topbar .spacer{flex:1}
+.clock{font-family:var(--mono);font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.btn{
+  padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:550;
+  background:var(--raised);color:var(--text);transition:background .12s;
+}
+.btn:hover{background:#28313b}
+.btn-accent{background:var(--accent);color:var(--accent-ink)}
+.btn-accent:hover{background:#5ee0d3}
+.btn-ghost{background:transparent;border:1px solid var(--hairline);color:var(--text-2)}
+.btn-ghost:hover{background:var(--surface-2);color:var(--text)}
+
+.view{flex:1;overflow:auto;padding:18px 22px 26px}
+
+/* ---- wall (multi-camera) ----------------------------------------------- */
+/* One camera should not be a lonely postage stamp: when there is only a tile or two the
+   grid gives each a wider column, so a single feed reads as the page's subject. */
+.wall{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+.wall.few{grid-template-columns:repeat(auto-fill,minmax(min(560px,100%),1fr))}
+.wall.one{grid-template-columns:1fr}
+.cam{
+  background:var(--surface);border-radius:var(--r-lg);overflow:hidden;
+  border:1px solid var(--hairline);position:relative;
+  transition:border-color .15s;
+}
+.cam:hover{border-color:#2f3a45}
+.cam.crit{border-color:#5a2b26}
+.cam.crit::before,.cam.warn::before{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:3px;z-index:3;
+}
+.cam.crit::before{background:var(--crit)}
+.cam.warn::before{background:var(--warn)}
+.cam-feed{
+  aspect-ratio:16/9;background:#07090b;position:relative;display:grid;place-items:center;
+}
+.cam-feed video{width:100%;height:100%;object-fit:cover;display:block}
+.cam-feed .ph{color:#3a444f;font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:7px}
+.cam-feed .ph .sp{
+  width:20px;height:20px;border:2px solid #2a333d;border-top-color:#4a5866;
+  border-radius:99px;animation:spin 1s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cam-bar{
+  position:absolute;left:0;right:0;top:0;padding:8px 10px;display:flex;align-items:center;gap:7px;
+  background:linear-gradient(#000a,#0000);z-index:2;
+}
+.cam-name{font-size:12px;font-weight:600;text-shadow:0 1px 2px #000}
+.cam-live{
+  font-size:9.5px;font-weight:700;letter-spacing:.6px;padding:1.5px 5px;border-radius:3px;
+  background:#e05d4f;color:#fff;
+}
+.cam-risk{
+  margin-left:auto;font-family:var(--mono);font-size:11px;font-weight:600;
+  padding:2px 7px;border-radius:5px;background:#000a;backdrop-filter:blur(4px);
+}
+.cam-meta{
+  padding:9px 12px;display:flex;align-items:center;gap:10px;
+  border-top:1px solid var(--hairline-soft);font-size:11.5px;color:var(--text-3);
+}
+.cam-meta .k{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.cam-meta .spacer{flex:1}
+/* Overlay timestamp: the clock the operator compares against their own watch. Burned-in
+   time on the source file is the recording's time, not now — both are needed to spot lag. */
+.cam-stamp{
+  position:absolute;left:10px;bottom:42px;z-index:2;
+  font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums;
+  color:#fff;background:#0009;padding:2px 7px;border-radius:5px;
+  backdrop-filter:blur(4px);pointer-events:none;
+}
+/* Honest labelling: a synthetic feed must never be mistaken for a real camera. */
+.cam-sim{
+  position:absolute;right:10px;bottom:42px;z-index:2;
+  font-size:10.5px;font-weight:600;letter-spacing:.3px;
+  color:#ffd9a3;background:#3a2a12cc;border:1px solid #6a4a1e;
+  padding:2px 7px;border-radius:5px;backdrop-filter:blur(4px);pointer-events:none;
+}
+
+/* ---- panels / tables --------------------------------------------------- */
+.panel{background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r-lg);overflow:hidden}
+.panel + .panel{margin-top:14px}
+.panel-head{
+  display:flex;align-items:center;gap:10px;padding:12px 16px;
+  border-bottom:1px solid var(--hairline-soft);
+}
+.panel-head h2{font-size:13px;font-weight:650}
+.panel-head .spacer{flex:1}
+.panel-head .hint{font-size:11.5px;color:var(--text-3)}
+
+table{width:100%;border-collapse:collapse}
+th{
+  text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--text-3);font-weight:600;padding:9px 16px;border-bottom:1px solid var(--hairline-soft);
+}
+td{padding:11px 16px;border-bottom:1px solid var(--hairline-soft);font-size:12.5px;vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+tbody tr{transition:background .1s}
+tbody tr:hover{background:var(--surface-2)}
+tbody tr.clickable{cursor:pointer}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12px}
+
+.pill{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;
+  font-size:11px;font-weight:600;
+}
+.pill .d{width:5px;height:5px;border-radius:99px;background:currentColor;flex:0 0 5px}
+.pill.safe{background:var(--safe-bg);color:var(--safe)}
+.pill.watch{background:var(--watch-bg);color:var(--watch)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.crit{background:var(--crit-bg);color:var(--crit)}
+.pill.mute{background:var(--surface-2);color:var(--text-3)}
+
+.empty{padding:38px 20px;text-align:center;color:var(--text-3);font-size:12.5px}
+.empty .big{font-size:22px;color:var(--safe);margin-bottom:8px}
+
+/* ---- detail drawer ----------------------------------------------------- */
+.drawer{
+  position:fixed;inset:0;background:#0009;backdrop-filter:blur(2px);z-index:50;
+  display:none;justify-content:flex-end;
+}
+.drawer.open{display:flex}
+.drawer-body{
+  width:min(520px,100%);background:var(--surface);height:100%;overflow:auto;
+  border-left:1px solid var(--hairline);display:flex;flex-direction:column;
+}
+.drawer-head{
+  padding:16px 20px;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:12px;
+  position:sticky;top:0;background:var(--surface);z-index:2;
+}
+.drawer-head h3{font-size:14.5px;font-weight:650}
+.drawer-head .spacer{flex:1}
+.drawer-close{
+  width:28px;height:28px;border-radius:7px;display:grid;place-items:center;
+  color:var(--text-3);font-size:17px;
+}
+.drawer-close:hover{background:var(--raised);color:var(--text)}
+.drawer-sec{padding:16px 20px;border-bottom:1px solid var(--hairline-soft)}
+.drawer-sec h4{
+  font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--text-3);
+  font-weight:600;margin-bottom:10px;
+}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:12.5px}
+.kv .k{color:var(--text-3)}
+.kv .v{font-family:var(--mono);font-size:12px;text-align:right;word-break:break-all}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* ---- metric strip ------------------------------------------------------ */
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.metric{background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r);padding:12px 14px}
+.metric .lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--text-3);font-weight:600}
+.metric .val{font-family:var(--mono);font-size:21px;font-weight:600;margin-top:5px;letter-spacing:-.5px}
+.metric .val small{font-size:11px;font-weight:500;color:var(--text-3);margin-left:3px}
+
+.toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(14px);
+  background:var(--raised);border:1px solid var(--hairline);border-radius:10px;
+  padding:10px 16px;font-size:12.5px;box-shadow:0 8px 28px #0009;
+  opacity:0;transition:opacity .18s,transform .18s;pointer-events:none;z-index:99;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---- wall layout with alarm rail ---------------------------------------- */
+.wall-layout{display:grid;grid-template-columns:1fr 286px;gap:14px;align-items:start}
+@media (max-width:1180px){.wall-layout{grid-template-columns:1fr}}
+.rail{
+  background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r-lg);
+  overflow:hidden;position:sticky;top:0;
+}
+.rail-head{
+  display:flex;align-items:center;gap:8px;padding:11px 14px;
+  border-bottom:1px solid var(--hairline-soft);
+}
+.rail-head h2{font-size:12.5px;font-weight:650}
+.rail-head .hint{margin-left:auto;font-size:11px;color:var(--text-3);font-family:var(--mono)}
+.rail-body{display:flex;flex-direction:column}
+.rail-row{
+  display:flex;align-items:center;gap:9px;padding:10px 14px;text-align:left;width:100%;
+  border-bottom:1px solid var(--hairline-soft);transition:background .1s;
+}
+.rail-row:last-child{border-bottom:0}
+.rail-row:hover{background:var(--surface-2)}
+.rail-dot{width:7px;height:7px;border-radius:2px;flex:0 0 7px}
+.rail-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.rail-room{font-size:12.5px;font-weight:600;color:var(--text)}
+.rail-sub{font-size:11px;color:var(--text-3)}
+.rail-ago{font-size:11px;color:var(--text-3);font-family:var(--mono);flex:0 0 auto}
+.rail-empty{padding:22px 14px;text-align:center;color:var(--text-3);font-size:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---- sidebar ---- -->
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-mark">FJ</div>
+      <div>
+        <div class="brand-name">Fall-JEPA</div>
+        <div class="brand-sub">Console</div>
+      </div>
+    </div>
+
+    <div class="nav-group">监控</div>
+    <nav class="nav">
+      <button class="nav-item on" data-view="wall">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="3" width="13" height="10" rx="1.5"/><path d="M5 13v1.5M11 13v1.5"/></svg>
+        实时画面
+      </button>
+      <button class="nav-item" data-view="alarms">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v7M8 12.5v.5"/><circle cx="8" cy="8" r="6.2"/></svg>
+        告警中心<span class="count" id="navAlarmCount" hidden>0</span>
+      </button>
+      <button class="nav-item" data-view="events">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg>
+        事件记录
+      </button>
+    </nav>
+
+    <div class="nav-group">管理</div>
+    <nav class="nav">
+      <button class="nav-item" data-view="devices">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="8" rx="1.5"/><path d="M6 13.5h4"/></svg>
+        设备管理
+      </button>
+      <button class="nav-item" data-view="models">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.8l5.5 3.1v6.2L8 14.2 2.5 11.1V4.9z"/><path d="M8 8v6.2M8 8l5.5-3.1M8 8L2.5 4.9"/></svg>
+        模型版本
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="conn" id="conn">
+        <span class="conn-dot"></span><span id="connText">未连接</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ---- main ---- -->
+  <div class="main">
+    <header class="topbar">
+      <h1 id="viewTitle">实时画面</h1>
+      <span class="spacer"></span>
+      <span class="clock" id="clock">--:--:--</span>
+      <button class="btn btn-ghost" id="btnRefresh">刷新</button>
+    </header>
+
+    <div class="view" id="view"></div>
+  </div>
+</div>
+
+<!-- ---- alarm / event detail drawer ---- -->
+<div class="drawer" id="drawer">
+  <div class="drawer-body">
+    <div class="drawer-head">
+      <h3 id="drawerTitle">详情</h3>
+      <span class="spacer"></span>
+      <button class="drawer-close" id="drawerClose">✕</button>
+    </div>
+    <div id="drawerContent"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script>
+/* ==========================================================================
+   State + API. No framework: the whole console is five views over one REST
+   snapshot plus a WebSocket. A framework would be more code, not less.
+   ========================================================================== */
+const API = location.origin;            // served by Mock Cloud itself
+const state = {
+  token: null,
+  user: null,
+  residents: [],
+  devices: [],
+  alarms: [],
+  events: [],
+  models: [],
+  live: null,
+  view: 'wall',
+  ws: null,
+  wsOk: false,
+};
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}),
+      ...(opts.headers || {}),
+    },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.success === false) {
+    throw new Error(body.error?.message || body.message || `HTTP ${res.status}`);
+  }
+  return body.data;
+}
+
+/* ---- formatting --------------------------------------------------------- */
+const riskClass = (lv) => ({
+  SAFE: 'safe', WATCH: 'watch', WARNING: 'warn', CRITICAL: 'crit',
+}[String(lv || '').toUpperCase()] || 'mute');
+
+const riskLabel = (lv) => ({
+  SAFE: '安全', WATCH: '留意', WARNING: '警告', CRITICAL: '危险',
+}[String(lv || '').toUpperCase()] || '未知');
+
+const alarmStateLabel = (s) => ({
+  NEW: '待处理', ASSIGNED: '已派单', ACKNOWLEDGED: '已接手',
+  RESOLVED: '已处理', CLOSED: '已关闭',
+}[s] || s || '—');
+
+const resultLabel = (r) => ({
+  CONFIRMED_FALL: '确认跌倒', FALSE_ALARM: '误报', NEAR_FALL: '险跌未倒',
+  NO_PERSON: '无人在场', DEVICE_ERROR: '设备故障',
+}[r] || r || '—');
+
+function fmtTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return d.toLocaleTimeString('zh-CN', { hour12: false });
+}
+function fmtDateTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${fmtTime(ts)}`;
+}
+function ago(ts) {
+  if (!ts) return '—';
+  const m = Math.max(1, Math.round((Date.now() - ts) / 60000));
+  if (m < 60) return `${m}分钟`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}小时${m % 60 ? (m % 60) + '分' : ''}`;
+  return `${Math.floor(h / 24)}天${h % 24 ? (h % 24) + '小时' : ''}`;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+/* ---- data loading ------------------------------------------------------- */
+async function login() {
+  const d = await api('/api/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username: 'family', password: 'demo1234' }),
+  });
+  state.token = d.access_token;
+  state.user = d.user || d;
+}
+
+async function loadAll() {
+  const [residents, devices, alarms, events, models, live] = await Promise.all([
+    api('/api/v1/residents').catch(() => []),
+    api('/api/v1/devices').catch(() => []),
+    api('/api/v1/alarms').catch(() => []),
+    api('/api/v1/events').catch(() => []),
+    api('/api/v1/models').catch(() => []),
+    api('/api/v1/status').catch(() => null),
+  ]);
+  state.residents = residents || [];
+  state.devices = devices || [];
+  state.alarms = alarms || [];
+  state.events = events || [];
+  state.models = models || [];
+  state.live = live;
+
+  // Devices carry telemetry only on the detail endpoint; fetch it so the wall can show fps.
+  await Promise.all(state.devices.map(async (d) => {
+    const full = await api('/api/v1/devices/' + d.device_id).catch(() => null);
+    if (full) Object.assign(d, full);
+  }));
+
+  render();
+}
+
+/* ---- websocket ---------------------------------------------------------- */
+function connectWs() {
+  if (state.ws) try { state.ws.close(); } catch {}
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?token=${encodeURIComponent(state.token || '')}`);
+  state.ws = ws;
+
+  ws.onopen = () => { state.wsOk = true; paintConn(); };
+  ws.onclose = () => {
+    state.wsOk = false; paintConn();
+    setTimeout(connectWs, 2500);           // the console must survive a backend restart
+  };
+  ws.onerror = () => { state.wsOk = false; paintConn(); };
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    const type = msg.message_type || msg.type;
+    const p = msg.payload || msg;
+
+    if (type === 'STATUS_UPDATE') {
+      state.live = p;
+      if (state.view === 'wall') render();
+      return;
+    }
+    if (type === 'ALARM_NEW' || type === 'PUSH') {
+      // The push payload is minimal by contract; refetch the list to get full records.
+      loadAll().catch(() => {});
+      toast('新告警：' + (p.resident_id ? '有新的跌倒风险' : '检测到跌倒'));
+      return;
+    }
+    if (type === 'TELEMETRY_UPDATE') {
+      const d = state.devices.find((x) => x.device_id === p.device_id);
+      if (d) { Object.assign(d, p); if (state.view === 'wall' || state.view === 'devices') render(); }
+    }
+  };
+}
+
+function paintConn() {
+  const el = $('#conn');
+  el.classList.toggle('ok', state.wsOk);
+  $('#connText').textContent = state.wsOk ? '实时连接' : '重连中…';
+}
+
+/* ---- views -------------------------------------------------------------- */
+function render() {
+  const open = state.alarms.filter((a) => ['NEW', 'ASSIGNED', 'ACKNOWLEDGED'].includes(a.state));
+  const badge = $('#navAlarmCount');
+  badge.textContent = open.length;
+  badge.hidden = open.length === 0;
+
+  const views = {
+    wall: viewWall,
+    alarms: viewAlarms,
+    events: viewEvents,
+    devices: viewDevices,
+    models: viewModels,
+  };
+  $('#viewTitle').textContent = {
+    wall: '实时画面', alarms: '告警中心', events: '事件记录',
+    devices: '设备管理', models: '模型版本',
+  }[state.view];
+  $('#view').innerHTML = (views[state.view] || viewWall)();
+  bindView();
+}
+
+/* --- wall: one tile per device, video where a feed exists --- */
+function viewWall() {
+  const open = state.alarms.filter((a) => ['NEW', 'ASSIGNED', 'ACKNOWLEDGED'].includes(a.state));
+  const crit = open.filter((a) => a.risk_level === 'CRITICAL').length;
+
+  const metrics = `
+    <div class="metrics">
+      <div class="metric"><div class="lbl">在线设备</div><div class="val">${state.devices.filter((d) => String(d.status).toUpperCase() === 'ONLINE').length}<small>/ ${state.devices.length}</small></div></div>
+      <div class="metric"><div class="lbl">待处理告警</div><div class="val" style="color:${open.length ? 'var(--crit)' : 'var(--safe)'}">${open.length}</div></div>
+      <div class="metric"><div class="lbl">今日事件</div><div class="val">${state.events.length}</div></div>
+      <div class="metric"><div class="lbl">当前风险</div><div class="val" style="color:var(--${riskClass(state.live?.risk_level)})">${state.live?.risk != null ? Math.round(state.live.risk * 100) + '%' : '—'}<small>${riskLabel(state.live?.risk_level)}</small></div></div>
+    </div>`;
+
+  if (!state.devices.length) {
+    return metrics + `<div class="panel"><div class="empty">还没有注册设备。<br>Edge 上线后会自动出现在这里。</div></div>`;
+  }
+
+  const tiles = state.devices.map((d) => {
+    const lv = String(d.risk_level || state.live?.risk_level || '').toUpperCase();
+    const cls = riskClass(lv);
+    const online = String(d.status).toUpperCase() === 'ONLINE';
+    const risk = d.risk != null ? d.risk : state.live?.risk;
+    const room = state.residents.find((r) => r.device_id === d.device_id)?.room || '—';
+    return `
+      <div class="cam ${cls === 'crit' ? 'crit' : cls === 'warn' ? 'warn' : ''}" data-cam="${esc(d.device_id)}">
+        <div class="cam-feed" data-feed="${esc(d.device_id)}">
+          <div class="ph"><span class="sp"></span>等待画面</div>
+        </div>
+        <div class="cam-bar">
+          <span class="cam-name">${esc(d.name || d.device_id)}</span>
+          ${online ? '<span class="cam-live">实时</span>' : '<span class="pill mute" style="padding:1px 6px;font-size:10px">离线</span>'}
+          <span class="cam-risk" style="color:var(--${cls})" title="当前跌倒风险">风险 ${risk != null ? Math.round(risk * 100) + '%' : '—'}</span>
+        </div>
+        <div class="cam-stamp">${new Date().toLocaleString('zh-CN', { hour12: false })}</div>
+        <div class="cam-meta">
+          <span>${esc(room)}</span>
+          <span class="spacer"></span>
+          <span class="k">${d.fps ? d.fps + ' fps' : '—'}</span>
+          <span class="k">CPU ${d.cpu != null ? d.cpu + '%' : '—'}</span>
+          <span class="k">${esc(d.model_version || '—')}</span>
+        </div>
+      </div>`;
+  }).join('');
+
+  // Right rail: what changed recently. A wall alone leaves the operator asking "anything
+  // happen?" — this answers it without navigating away from the picture.
+  const recent = [...state.alarms].sort((a, b) => b.created_at - a.created_at).slice(0, 6);
+  const rail = recent.length
+    ? recent.map((a) => {
+        const lv = riskClass(a.risk_level);
+        const room = state.residents.find((r) => r.resident_id === a.resident_id)?.room || '—';
+        const isOpen = ['NEW', 'ASSIGNED', 'ACKNOWLEDGED'].includes(a.state);
+        return `<button class="rail-row" data-alarm="${esc(a.alarm_id)}">
+          <span class="rail-dot" style="background:var(--${lv})"></span>
+          <span class="rail-main">
+            <span class="rail-room">${esc(room)}</span>
+            <span class="rail-sub">${isOpen ? '待处理' : alarmStateLabel(a.state)} · ${Math.round((a.risk || 0) * 100)}%</span>
+          </span>
+          <span class="rail-ago">${ago(a.created_at)}</span>
+        </button>`;
+      }).join('')
+    : `<div class="rail-empty">暂无告警</div>`;
+
+  return `${metrics}
+    <div class="wall-layout">
+      <div class="wall ${state.devices.length === 1 ? 'one' : state.devices.length <= 3 ? 'few' : ''}">${tiles}</div>
+      <aside class="rail">
+        <div class="rail-head"><h2>最近告警</h2><span class="hint">${recent.length}</span></div>
+        <div class="rail-body">${rail}</div>
+      </aside>
+    </div>`;
+}
+
+/* --- alarms --- */
+function viewAlarms() {
+  const rows = [...state.alarms].sort((a, b) => b.created_at - a.created_at);
+  if (!rows.length) {
+    return `<div class="panel"><div class="empty"><div class="big">✓</div>当前没有告警记录</div></div>`;
+  }
+  const open = rows.filter((a) => ['NEW', 'ASSIGNED', 'ACKNOWLEDGED'].includes(a.state));
+  const done = rows.filter((a) => !['NEW', 'ASSIGNED', 'ACKNOWLEDGED'].includes(a.state));
+
+  const row = (a) => {
+    const lv = riskClass(a.risk_level);
+    const room = state.residents.find((r) => r.resident_id === a.resident_id)?.room || '—';
+    const name = state.residents.find((r) => r.resident_id === a.resident_id)?.name || '—';
+    return `<tr class="clickable" data-alarm="${esc(a.alarm_id)}">
+      <td><span class="pill ${lv}"><span class="d"></span>${riskLabel(a.risk_level)}</span></td>
+      <td><strong>${esc(room)}</strong> · ${esc(name)}</td>
+      <td class="mono">${Math.round((a.risk || 0) * 100)}%</td>
+      <td>${alarmStateLabel(a.state)}</td>
+      <td class="mono" style="color:var(--text-3)">${ago(a.created_at)}前</td>
+      <td class="mono" style="color:var(--text-3)">${fmtTime(a.created_at)}</td>
+    </tr>`;
+  };
+
+  return `
+    <div class="panel">
+      <div class="panel-head"><h2>待处理</h2><span class="hint">${open.length} 条</span></div>
+      ${open.length
+        ? `<table><thead><tr><th>等级</th><th>位置</th><th>风险</th><th>状态</th><th>持续</th><th>时间</th></tr></thead><tbody>${open.map(row).join('')}</tbody></table>`
+        : `<div class="empty"><div class="big">✓</div>当前没有待处理告警</div>`}
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>已处理</h2><span class="hint">${done.length} 条</span></div>
+      ${done.length
+        ? `<table><thead><tr><th>等级</th><th>位置</th><th>风险</th><th>状态</th><th>持续</th><th>时间</th></tr></thead><tbody>${done.map(row).join('')}</tbody></table>`
+        : `<div class="empty">还没有已处理的告警</div>`}
+    </div>`;
+}
+
+/* --- events --- */
+function viewEvents() {
+  const rows = [...state.events].sort((a, b) => b.created_at - a.created_at);
+  if (!rows.length) return `<div class="panel"><div class="empty">还没有事件记录</div></div>`;
+
+  return `<div class="panel">
+    <div class="panel-head"><h2>全部事件</h2><span class="hint">${rows.length} 条</span></div>
+    <table>
+      <thead><tr><th>等级</th><th>时间</th><th>风险</th><th>结果</th><th>录像</th><th>模型</th></tr></thead>
+      <tbody>${rows.map((e) => {
+        const lv = riskClass(e.risk_level);
+        return `<tr class="clickable" data-event="${esc(e.event_id)}">
+          <td><span class="pill ${lv}"><span class="d"></span>${riskLabel(e.risk_level)}</span></td>
+          <td class="mono">${fmtDateTime(e.created_at)}</td>
+          <td class="mono">${Math.round((e.risk || 0) * 100)}%</td>
+          <td>${e.result ? resultLabel(e.result) : '<span style="color:var(--text-3)">未判定</span>'}</td>
+          <td>${e.video_url ? '<span class="pill safe" style="padding:1px 7px">有</span>' : '<span style="color:var(--text-3)">无</span>'}</td>
+          <td class="mono" style="color:var(--text-3)">${esc(e.model_version || '—')}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table>
+  </div>`;
+}
+
+/* --- devices --- */
+function viewDevices() {
+  if (!state.devices.length) return `<div class="panel"><div class="empty">还没有设备</div></div>`;
+  return `<div class="panel">
+    <div class="panel-head"><h2>设备</h2><span class="hint">${state.devices.length} 台</span></div>
+    <table>
+      <thead><tr><th>名称</th><th>状态</th><th>风险</th><th>帧率</th><th>CPU</th><th>GPU</th><th>内存</th><th>模型</th></tr></thead>
+      <tbody>${state.devices.map((d) => {
+        const online = String(d.status).toUpperCase() === 'ONLINE';
+        const lv = riskClass(d.risk_level);
+        return `<tr>
+          <td><strong>${esc(d.name || d.device_id)}</strong></td>
+          <td><span class="pill ${online ? 'safe' : 'crit'}"><span class="d"></span>${online ? '在线' : '离线'}</span></td>
+          <td class="mono" style="color:var(--${lv})">${d.risk != null ? Math.round(d.risk * 100) + '%' : '—'}</td>
+          <td class="mono">${d.fps != null ? d.fps : '—'}</td>
+          <td class="mono">${d.cpu != null ? d.cpu + '%' : '—'}</td>
+          <td class="mono">${d.gpu != null ? d.gpu + '%' : '—'}</td>
+          <td class="mono">${d.memory != null ? d.memory + '%' : '—'}</td>
+          <td class="mono" style="color:var(--text-3)">${esc(d.model_version || '—')}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table>
+  </div>`;
+}
+
+/* --- models --- */
+function viewModels() {
+  if (!state.models.length) return `<div class="panel"><div class="empty">还没有模型版本信息</div></div>`;
+  return `<div class="panel">
+    <div class="panel-head"><h2>模型版本</h2><span class="hint">${state.models.length} 个</span></div>
+    <table>
+      <thead><tr><th>版本</th><th>状态</th><th>部署时间</th><th>说明</th></tr></thead>
+      <tbody>${state.models.map((m) => `<tr>
+        <td class="mono"><strong>${esc(m.version || m.model_version || '—')}</strong></td>
+        <td>${m.active || m.is_active ? '<span class="pill safe"><span class="d"></span>使用中</span>' : '<span class="pill mute">未启用</span>'}</td>
+        <td class="mono" style="color:var(--text-3)">${fmtDateTime(m.created_at || m.deployed_at)}</td>
+        <td style="color:var(--text-2)">${esc(m.description || m.notes || '—')}</td>
+      </tr>`).join('')}</tbody>
+    </table>
+  </div>`;
+}
+
+/* ---- bindings ----------------------------------------------------------- */
+function bindView() {
+  $$('.nav-item').forEach((b) => b.onclick = () => {
+    state.view = b.dataset.view;
+    $$('.nav-item').forEach((x) => x.classList.toggle('on', x === b));
+    render();
+  });
+
+  $$('[data-alarm]').forEach((tr) => tr.onclick = () => openAlarm(tr.dataset.alarm));
+  $$('[data-event]').forEach((tr) => tr.onclick = () => openEvent(tr.dataset.event));
+  if (state.view === 'wall') attachFeeds();
+}
+
+/* Live HLS into each camera tile.
+   Chrome has no native HLS, so hls.js does the work; Safari could play the URL directly but
+   a single code path is worth more than saving a library. The tile reports what it is doing
+   (connecting / playing / failed) instead of sitting black — an operator must be able to tell
+   "camera is dark" from "stream is broken". */
+async function attachFeeds() {
+  let feedUrl = null;
+  try {
+    const s = await api('/api/v1/live/session', { method: 'POST', body: '{}' });
+    // Guard against a stale absolute URL pointing at the emulator alias.
+    feedUrl = (s?.hls_url || '').replace(/^https?:\/\/10\.0\.2\.2(:\d+)?/, API);
+  } catch { /* no session, no feed — leave the placeholder */ }
+
+  $$('[data-feed]').forEach((box) => {
+    if (box.dataset.done) return;
+    box.dataset.done = '1';
+
+    if (!feedUrl) { box.innerHTML = '<div class="ph">未授权实时会话</div>'; return; }
+
+    const setState = (html) => { box.innerHTML = `<div class="ph">${html}</div>`; };
+    setState('<span class="sp"></span>连接画面…');
+
+    const v = document.createElement('video');
+    v.muted = true; v.autoplay = true; v.playsInline = true;
+
+    v.addEventListener('playing', () => {
+      box.querySelector('.ph')?.remove();
+      box.dataset.playing = '1';
+    });
+    v.addEventListener('error', () => {
+      if (!box.dataset.playing) setState('画面不可用');
+    });
+
+    box.innerHTML = '';
+    box.appendChild(v);
+
+    if (window.Hls && window.Hls.isSupported()) {
+      const hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2 });
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (data.fatal) {
+          setState(data.type === Hls.ErrorTypes.NETWORK_ERROR ? '画面不可用' : '解码失败');
+        }
+      });
+      hls.loadSource(feedUrl);
+      hls.attachMedia(v);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
+      box._hls = hls;
+    } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+      v.src = feedUrl;
+      v.play().catch(() => {});
+    } else {
+      setState('浏览器不支持 HLS');
+      return;
+    }
+
+    // Say plainly that these pixels are a synthetic test source. Without this an operator
+    // reads "LIVE + moving picture" as a real room, and a demo turns into a false claim.
+    const tag = document.createElement('span');
+    tag.className = 'cam-sim';
+    tag.textContent = '模拟信号';
+    tag.title = 'Mock Cloud 合成的测试画面，不是真实摄像头';
+    box.appendChild(tag);
+  });
+}
+
+/* ---- drawer ------------------------------------------------------------- */
+function openAlarm(id) {
+  const a = state.alarms.find((x) => x.alarm_id === id);
+  if (!a) return;
+  const res = state.residents.find((r) => r.resident_id === a.resident_id);
+  const dev = state.devices.find((d) => d.device_id === a.device_id);
+  const isOpen = ['NEW', 'ASSIGNED', 'ACKNOWLEDGED'].includes(a.state);
+
+  $('#drawerTitle').textContent = '告警详情';
+  $('#drawerContent').innerHTML = `
+    <div class="drawer-sec">
+      <h4>状态</h4>
+      <div class="kv"><span class="k">等级</span><span class="v"><span class="pill ${riskClass(a.risk_level)}"><span class="d"></span>${riskLabel(a.risk_level)}</span></span></div>
+      <div class="kv"><span class="k">风险值</span><span class="v">${Math.round((a.risk || 0) * 100)}%</span></div>
+      <div class="kv"><span class="k">处理状态</span><span class="v">${alarmStateLabel(a.state)}</span></div>
+      <div class="kv"><span class="k">已持续</span><span class="v">${ago(a.created_at)}</span></div>
+      <div class="kv"><span class="k">发生时间</span><span class="v">${fmtDateTime(a.created_at)}</span></div>
+    </div>
+    <div class="drawer-sec">
+      <h4>位置</h4>
+      <div class="kv"><span class="k">老人</span><span class="v">${esc(res?.name || '—')}</span></div>
+      <div class="kv"><span class="k">房间</span><span class="v">${esc(res?.room || '—')}</span></div>
+      <div class="kv"><span class="k">设备</span><span class="v">${esc(dev?.name || a.device_id || '—')}</span></div>
+    </div>
+    ${isOpen ? `<div class="drawer-sec">
+      <h4>处置</h4>
+      <div class="actions">
+        <button class="btn" data-act="ack">接手处理</button>
+        <button class="btn btn-accent" data-act="resolve-false">判定误报</button>
+        <button class="btn" data-act="resolve-true" style="color:var(--crit);border:1px solid #5a2b26">确认跌倒</button>
+      </div>
+    </div>` : `<div class="drawer-sec"><h4>处置结果</h4>
+      <div class="kv"><span class="k">结论</span><span class="v">${a.result ? resultLabel(a.result) : '—'}</span></div>
+    </div>`}
+    <div class="drawer-sec">
+      <h4>标识</h4>
+      <div class="kv"><span class="k">告警 ID</span><span class="v">${esc(a.alarm_id)}</span></div>
+      <div class="kv"><span class="k">事件 ID</span><span class="v">${esc(a.event_id || '—')}</span></div>
+    </div>`;
+
+  $$('#drawerContent [data-act]').forEach((b) => b.onclick = async () => {
+    const act = b.dataset.act;
+    try {
+      if (act === 'ack') await api(`/api/v1/alarms/${id}/acknowledge`, { method: 'POST', body: '{}' });
+      if (act === 'resolve-false') await api(`/api/v1/alarms/${id}/resolve`, { method: 'POST', body: JSON.stringify({ result: 'FALSE_ALARM', notes: '' }) });
+      if (act === 'resolve-true') await api(`/api/v1/alarms/${id}/resolve`, { method: 'POST', body: JSON.stringify({ result: 'CONFIRMED_FALL', notes: '' }) });
+      toast('已提交');
+      closeDrawer();
+      await loadAll();
+    } catch (e) { toast('操作失败：' + e.message); }
+  });
+
+  $('#drawer').classList.add('open');
+}
+
+function openEvent(id) {
+  const e = state.events.find((x) => x.event_id === id);
+  if (!e) return;
+  const res = state.residents.find((r) => r.resident_id === e.resident_id);
+  const dev = state.devices.find((d) => d.device_id === e.device_id);
+
+  $('#drawerTitle').textContent = '事件详情';
+  $('#drawerContent').innerHTML = `
+    <div class="drawer-sec" style="padding:0">
+      ${e.video_url
+        ? `<video src="${esc(e.video_url)}" controls style="width:100%;display:block;background:#000;aspect-ratio:16/9"></video>`
+        : `<div style="aspect-ratio:16/9;background:#07090b;display:grid;place-items:center;color:var(--text-3);font-size:12.5px">该事件没有录像</div>`}
+    </div>
+    <div class="drawer-sec">
+      <h4>风险</h4>
+      <div class="kv"><span class="k">等级</span><span class="v"><span class="pill ${riskClass(e.risk_level)}"><span class="d"></span>${riskLabel(e.risk_level)}</span></span></div>
+      <div class="kv"><span class="k">风险值</span><span class="v">${Math.round((e.risk || 0) * 100)}%</span></div>
+      <div class="kv"><span class="k">结果</span><span class="v">${e.result ? resultLabel(e.result) : '未判定'}</span></div>
+    </div>
+    <div class="drawer-sec">
+      <h4>事件</h4>
+      <div class="kv"><span class="k">时间</span><span class="v">${fmtDateTime(e.created_at)}</span></div>
+      <div class="kv"><span class="k">老人</span><span class="v">${esc(res?.name || '—')}</span></div>
+      <div class="kv"><span class="k">房间</span><span class="v">${esc(res?.room || '—')}</span></div>
+      <div class="kv"><span class="k">设备</span><span class="v">${esc(dev?.name || e.device_id || '—')}</span></div>
+      <div class="kv"><span class="k">模型</span><span class="v">${esc(e.model_version || '—')}</span></div>
+      <div class="kv"><span class="k">录像</span><span class="v">${e.video_url ? '已保存' + (e.duration ? ' · ' + e.duration + ' 秒' : '') : '未保存'}</span></div>
+    </div>
+    <div class="drawer-sec">
+      <h4>标识</h4>
+      <div class="kv"><span class="k">事件 ID</span><span class="v">${esc(e.event_id)}</span></div>
+    </div>`;
+  $('#drawer').classList.add('open');
+}
+
+function closeDrawer() { $('#drawer').classList.remove('open'); }
+
+/* ---- boot --------------------------------------------------------------- */
+async function boot() {
+  $('#drawerClose').onclick = closeDrawer;
+  $('#drawer').onclick = (e) => { if (e.target.id === 'drawer') closeDrawer(); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+  $('#btnRefresh').onclick = () => loadAll().then(() => toast('已刷新')).catch((e) => toast(e.message));
+
+  setInterval(() => {
+    $('#clock').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  }, 1000);
+  $('#clock').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+  try {
+    await login();
+    await loadAll();
+    connectWs();
+  } catch (e) {
+    $('#view').innerHTML = `<div class="panel"><div class="empty">无法连接 Cloud：${esc(e.message)}<br><br>确认 Mock Cloud 已在 ${esc(API)} 运行。</div></div>`;
+  }
+}
+
+boot();
+</script>
+</body>
+</html>

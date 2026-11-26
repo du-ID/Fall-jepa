@@ -1,0 +1,36 @@
+{
+  "device_id": "22000000-0000-4000-8000-000000000003",
+  "camera_id": "33000000-0000-4000-8000-000000000003",
+  "resident_id": "44000000-0000-4000-8000-000000000003",
+  "source": {"type": "file", "value": ""},
+  "risk": {
+    "warning": 0.60,
+    "critical": 0.85,
+    "smoothing": 0.55,
+    "hold_seconds": 0.5,
+    "recovery_seconds": 2.0
+  },
+  "mqtt": {
+    "host": "",
+    "port": 8883,
+    "tls": true,
+    "username": "",
+    "password_env": "FALLJEPA_MQTT_PASSWORD",
+    "client_id": "",
+    "ca_file": null,
+    "cert_file": null,
+    "key_file": null
+  },
+  "obs": {
+    "signer_url": "",
+    "finalizer_url": "",
+    "token_env": "FALLJEPA_OBS_TOKEN"
+  },
+  "relay": {
+    "url": "",
+    "token": ""
+  },
+  "sound_alert": true,
+  "vision_enabled": true,
+  "model_dir": null
+}

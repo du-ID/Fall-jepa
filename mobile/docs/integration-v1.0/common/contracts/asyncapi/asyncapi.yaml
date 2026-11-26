@@ -1,0 +1,154 @@
+asyncapi: 3.0.0
+info:
+  title: Fall-JEPA Edge MQTT
+  version: '1.0.0-draft'
+  description: Contracts for integration with Cloud. Operations use the Edge perspective. Cloud owns Alarm creation and lifecycle.
+defaultContentType: application/json
+
+channels:
+  heartbeat:
+    address: falljepa/v1/device/{device_id}/heartbeat
+    parameters: {device_id: {$ref: '#/components/parameters/deviceId'}}
+    messages: {heartbeat: {$ref: '#/components/messages/heartbeat'}}
+  status:
+    address: falljepa/v1/device/{device_id}/status
+    parameters: {device_id: {$ref: '#/components/parameters/deviceId'}}
+    messages: {deviceStatus: {$ref: '#/components/messages/deviceStatus'}}
+  telemetry:
+    address: falljepa/v1/device/{device_id}/telemetry
+    parameters: {device_id: {$ref: '#/components/parameters/deviceId'}}
+    messages:
+      telemetry: {$ref: '#/components/messages/telemetry'}
+      riskUpdate: {$ref: '#/components/messages/riskUpdate'}
+  event:
+    address: falljepa/v1/device/{device_id}/event
+    parameters: {device_id: {$ref: '#/components/parameters/deviceId'}}
+    messages: {eventCreated: {$ref: '#/components/messages/eventCreated'}}
+  command:
+    address: falljepa/v1/device/{device_id}/command
+    parameters: {device_id: {$ref: '#/components/parameters/deviceId'}}
+    messages:
+      command: {$ref: '#/components/messages/command'}
+      commandResult: {$ref: '#/components/messages/commandResult'}
+  ota:
+    address: falljepa/v1/device/{device_id}/ota
+    parameters: {device_id: {$ref: '#/components/parameters/deviceId'}}
+    messages:
+      modelUpdate: {$ref: '#/components/messages/modelUpdate'}
+      updateResult: {$ref: '#/components/messages/updateResult'}
+
+operations:
+  sendHeartbeat:
+    action: send
+    channel: {$ref: '#/channels/heartbeat'}
+    bindings: {mqtt: {qos: 0, retain: false, bindingVersion: '0.2.0'}}
+  sendDeviceStatus:
+    action: send
+    channel: {$ref: '#/channels/status'}
+    bindings: {mqtt: {qos: 0, retain: false, bindingVersion: '0.2.0'}}
+  sendTelemetry:
+    action: send
+    channel: {$ref: '#/channels/telemetry'}
+    bindings: {mqtt: {qos: 0, retain: false, bindingVersion: '0.2.0'}}
+  sendEvent:
+    action: send
+    channel: {$ref: '#/channels/event'}
+    bindings: {mqtt: {qos: 1, retain: false, bindingVersion: '0.2.0'}}
+  receiveCommand:
+    action: receive
+    channel: {$ref: '#/channels/command'}
+    messages: [{$ref: '#/channels/command/messages/command'}]
+    bindings: {mqtt: {qos: 1, bindingVersion: '0.2.0'}}
+  sendCommandResult:
+    action: send
+    channel: {$ref: '#/channels/command'}
+    messages: [{$ref: '#/channels/command/messages/commandResult'}]
+    bindings: {mqtt: {qos: 1, retain: false, bindingVersion: '0.2.0'}}
+  receiveModelUpdate:
+    action: receive
+    channel: {$ref: '#/channels/ota'}
+    messages: [{$ref: '#/channels/ota/messages/modelUpdate'}]
+    bindings: {mqtt: {qos: 1, bindingVersion: '0.2.0'}}
+  sendUpdateResult:
+    action: send
+    channel: {$ref: '#/channels/ota'}
+    messages: [{$ref: '#/channels/ota/messages/updateResult'}]
+    bindings: {mqtt: {qos: 1, retain: false, bindingVersion: '0.2.0'}}
+
+components:
+  parameters:
+    deviceId:
+      description: Immutable device UUID. Its value matches device_id in the JSON envelope.
+  messages:
+    heartbeat:
+      name: HEARTBEAT
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: HEARTBEAT}}
+    deviceStatus:
+      name: DEVICE_STATUS
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: DEVICE_STATUS}}
+    telemetry:
+      name: TELEMETRY
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: TELEMETRY}}
+    riskUpdate:
+      name: RISK_UPDATE
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: RISK_UPDATE}}
+    eventCreated:
+      name: EVENT_CREATED
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: EVENT_CREATED}}
+    command:
+      name: COMMAND
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: COMMAND}}
+    commandResult:
+      name: COMMAND_RESULT
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: COMMAND_RESULT}}
+    modelUpdate:
+      name: MODEL_UPDATE
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: MODEL_UPDATE}}
+    updateResult:
+      name: UPDATE_RESULT
+      payload:
+        schemaFormat: 'application/schema+json;version=draft-2020-12'
+        schema:
+          allOf:
+            - $ref: '../json-schema/edge-mqtt-envelope.schema.json'
+            - properties: {message_type: {const: UPDATE_RESULT}}

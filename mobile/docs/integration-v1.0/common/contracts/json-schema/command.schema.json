@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "command_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "device_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "command_type": {
+      "$ref": "../enums/enums.yaml#/CommandType"
+    },
+    "status": {
+      "$ref": "../enums/enums.yaml#/OperationStatus"
+    },
+    "message": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "command_id",
+    "device_id",
+    "command_type",
+    "status"
+  ]
+}

@@ -1,0 +1,23 @@
+# 构建产物与本地运行数据（不入库）
+dist/
+.build/
+build/
+*.spec
+*.pkg
+*.pyz
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 大文件与日志
+*.mp4
+!resources/mock_room.mp4
+*.log
+
+# 本地运行数据
+.local-data/
+recordings/
+
+# 含真实云端地址，模板见 connection.cloud.example.json
+connection.cloud.json

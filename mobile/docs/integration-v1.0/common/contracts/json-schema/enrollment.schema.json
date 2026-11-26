@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/record",
+  "unevaluatedProperties": false,
+  "$defs": {
+    "record": {
+      "type": "object",
+      "properties": {
+        "enrollment_id": {"type": "string", "format": "uuid"},
+        "organization_id": {"type": "string", "format": "uuid"},
+        "target": {"$ref": "../enums/enums.yaml#/EnrollmentTarget"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 100},
+        "status": {"$ref": "../enums/enums.yaml#/EnrollmentStatus"},
+        "created_at": {"type": "integer", "minimum": 0},
+        "expires_at": {"type": "integer", "minimum": 0},
+        "role": {"$ref": "../enums/enums.yaml#/EnrollmentMobileRole"},
+        "redeemed_at": {"type": "integer", "minimum": 0},
+        "revoked_at": {"type": "integer", "minimum": 0},
+        "device_id": {"type": "string", "format": "uuid"},
+        "user_id": {"type": "string", "format": "uuid"}
+      },
+      "required": ["enrollment_id", "organization_id", "target", "name", "status", "created_at", "expires_at"],
+      "allOf": [
+        {
+          "if": {"properties": {"target": {"const": "EDGE"}}},
+          "then": {"not": {"anyOf": [{"required": ["role"]}, {"required": ["user_id"]}]}},
+          "else": {"not": {"required": ["device_id"]}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "REDEEMED"}}},
+          "then": {
+            "required": ["redeemed_at"],
+            "oneOf": [{"required": ["device_id"]}, {"required": ["user_id"]}]
+          },
+          "else": {
+            "not": {"anyOf": [{"required": ["redeemed_at"]}, {"required": ["device_id"]}, {"required": ["user_id"]}]}
+          }
+        },
+        {
+          "if": {"properties": {"status": {"const": "REVOKED"}}},
+          "then": {"required": ["revoked_at"]},
+          "else": {"not": {"required": ["revoked_at"]}}
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,228 @@
+package com.falljepa.mobile.network
+
+import com.falljepa.mobile.data.*
+import com.google.gson.annotations.SerializedName
+
+/* ------------------------------------------------------------------ *
+ *  Envelope — every REST response carries {success, data|error, trace_id}
+ *  (Common Contract Section 8). One shape, so one error path in the app.
+ * ------------------------------------------------------------------ */
+data class ApiEnvelope<T>(
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("data") val data: T? = null,
+    @SerializedName("error") val error: ApiError? = null,
+    @SerializedName("trace_id") val traceId: String? = null,
+)
+
+data class ApiError(
+    @SerializedName("code") val code: String = "",
+    @SerializedName("message") val message: String = "",
+)
+
+/* ------------------------------------------------------------------ *
+ *  Auth (Section 2.2)
+ * ------------------------------------------------------------------ */
+data class LoginRequest(
+    @SerializedName("username") val username: String,
+    @SerializedName("password") val password: String,
+)
+
+data class LoginData(
+    @SerializedName("access_token") val accessToken: String,
+    @SerializedName("refresh_token") val refreshToken: String,
+    @SerializedName("expires_in") val expiresIn: Int,
+    @SerializedName("user") val user: UserDto,
+)
+
+data class RefreshRequest(@SerializedName("refresh_token") val refreshToken: String)
+
+data class UserDto(
+    @SerializedName("user_id") val userId: String,
+    @SerializedName("role") val role: String,
+    @SerializedName("nickname") val nickname: String? = null,
+    @SerializedName("resident_id") val residentId: String? = null,
+) {
+    fun toModel() = SessionUser(userId, role, nickname, residentId)
+}
+
+/* ------------------------------------------------------------------ *
+ *  Resident / Device / Status (Section 3.3)
+ * ------------------------------------------------------------------ */
+data class ResidentDto(
+    @SerializedName("resident_id") val residentId: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("age") val age: Int? = null,
+    @SerializedName("room") val room: String? = null,
+    @SerializedName("care_level") val careLevel: String? = null,
+    @SerializedName("device_id") val deviceId: String? = null,
+) {
+    fun toModel() = Resident(residentId, name, age, room, careLevel, deviceId)
+}
+
+data class DeviceDto(
+    @SerializedName("device_id") val deviceId: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("status") val status: String = "OFFLINE",
+    @SerializedName("camera_id") val cameraId: String? = null,
+    @SerializedName("last_seen") val lastSeen: Long? = null,
+    @SerializedName("telemetry") val telemetry: TelemetryDto? = null,
+    @SerializedName("model") val model: String? = null,
+) {
+    fun toModel() = Device(
+        deviceId = deviceId,
+        name = name,
+        status = status,
+        modelVersion = telemetry?.modelVersion,
+        risk = telemetry?.risk,
+        riskLevel = RiskLevel.from(telemetry?.riskLevel),
+        fps = telemetry?.fps,
+        cpu = telemetry?.cpu,
+        gpu = telemetry?.gpu,
+        memory = telemetry?.memory,
+        cameraStatus = telemetry?.cameraStatus,
+    )
+}
+
+data class TelemetryDto(
+    @SerializedName("risk") val risk: Double? = null,
+    @SerializedName("risk_level") val riskLevel: String? = null,
+    @SerializedName("fps") val fps: Int? = null,
+    @SerializedName("cpu") val cpu: Int? = null,
+    @SerializedName("gpu") val gpu: Int? = null,
+    @SerializedName("memory") val memory: Int? = null,
+    @SerializedName("model_version") val modelVersion: String? = null,
+    @SerializedName("camera_status") val cameraStatus: String? = null,
+)
+
+data class StatusDto(
+    @SerializedName("resident_id") val residentId: String? = null,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("device_status") val deviceStatus: String = "OFFLINE",
+    @SerializedName("risk") val risk: Double = 0.0,
+    @SerializedName("risk_level") val riskLevel: String? = null,
+    @SerializedName("model_version") val modelVersion: String? = null,
+    @SerializedName("updated_at") val updatedAt: Long = System.currentTimeMillis(),
+) {
+    fun toModel() = LiveStatus(
+        residentId, deviceId, deviceStatus, risk,
+        RiskLevel.from(riskLevel), modelVersion, updatedAt,
+    )
+}
+
+/* ------------------------------------------------------------------ *
+ *  Alarm (Sections 2.6 / 3.4–3.6)
+ * ------------------------------------------------------------------ */
+data class AlarmDto(
+    @SerializedName("alarm_id") val alarmId: String,
+    @SerializedName("event_id") val eventId: String? = null,
+    @SerializedName("resident_id") val residentId: String? = null,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("state") val state: String = "NEW",
+    @SerializedName("risk") val risk: Double = 0.0,
+    @SerializedName("risk_level") val riskLevel: String? = null,
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("handler_name") val handlerName: String? = null,
+    @SerializedName("notes") val notes: String? = null,
+    @SerializedName("created_at") val createdAt: Long = 0L,
+    @SerializedName("updated_at") val updatedAt: Long = 0L,
+) {
+    fun toModel() = Alarm(
+        alarmId = alarmId,
+        eventId = eventId ?: "",
+        residentId = residentId ?: "",
+        deviceId = deviceId ?: "",
+        state = AlarmState.from(state),
+        risk = risk,
+        riskLevel = RiskLevel.from(riskLevel),
+        result = result,
+        handlerName = handlerName,
+        notes = notes,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+}
+
+data class ResolveRequest(
+    @SerializedName("result") val result: String,
+    @SerializedName("notes") val notes: String = "",
+)
+
+/* ------------------------------------------------------------------ *
+ *  Event (Sections 2.5 / 3.7)
+ * ------------------------------------------------------------------ */
+data class EventDto(
+    @SerializedName("event_id") val eventId: String,
+    @SerializedName("resident_id") val residentId: String? = null,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("risk") val risk: Double = 0.0,
+    @SerializedName("risk_level") val riskLevel: String? = null,
+    @SerializedName("model_version") val modelVersion: String? = null,
+    @SerializedName("created_at") val createdAt: Long = 0L,
+    @SerializedName("video_url") val videoUrl: String? = null,
+    @SerializedName("duration") val duration: Int? = null,
+    @SerializedName("feedback") val feedback: FeedbackDto? = null,
+    @SerializedName("alarm") val alarm: FeedbackDto? = null,
+) {
+    fun toModel() = FallEvent(
+        eventId = eventId,
+        residentId = residentId ?: "",
+        deviceId = deviceId ?: "",
+        risk = risk,
+        riskLevel = RiskLevel.from(riskLevel),
+        modelVersion = modelVersion,
+        createdAt = createdAt,
+        videoUrl = videoUrl,
+        duration = duration,
+        result = feedback?.result ?: alarm?.result,
+    )
+}
+
+data class FeedbackDto(
+    @SerializedName("result") val result: String? = null,
+    @SerializedName("notes") val notes: String? = null,
+)
+
+/* ------------------------------------------------------------------ *
+ *  Live session (Section 3.9)
+ * ------------------------------------------------------------------ */
+data class LiveSessionDto(
+    @SerializedName("token") val token: String,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("expires_in") val expiresIn: Int = 0,
+    @SerializedName("signaling_url") val signalingUrl: String? = null,
+    /**
+     * A directly playable feed, when the deployment provides one.
+     *
+     * Contract 3.9 has Cloud authorise and Edge stream peer-to-peer, so a real backend
+     * leaves this null and the app goes through WebRTC. A mock or a simple deployment can
+     * fill it to serve HLS/MP4, and the app renders pixels either way.
+     */
+    @SerializedName("hls_url") val hlsUrl: String? = null,
+    @SerializedName("media_ready") val mediaReady: Boolean = false,
+)
+
+/* ------------------------------------------------------------------ *
+ *  WebSocket envelope (Section 7)
+ * ------------------------------------------------------------------ */
+data class WsEnvelope(
+    @SerializedName("protocol_version") val protocolVersion: String? = null,
+    @SerializedName("message_id") val messageId: String? = null,
+    @SerializedName("message_type") val messageType: String? = null,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("trace_id") val traceId: String? = null,
+    @SerializedName("published_at") val publishedAt: Long = 0L,
+    @SerializedName("payload") val payload: com.google.gson.JsonObject? = null,
+    // HELLO frame is sent unwrapped
+    @SerializedName("type") val type: String? = null,
+)
+
+/** Minimal push payload (Section 2.7) — App must fetch detail by alarm_id. */
+data class PushPayload(
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("alarm_id") val alarmId: String? = null,
+    @SerializedName("resident_id") val residentId: String? = null,
+)
+data class PushRegistration(
+    @SerializedName("token") val token: String,
+    @SerializedName("provider") val provider: String = "FCM",
+)

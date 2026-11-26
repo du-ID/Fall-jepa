@@ -1,0 +1,69 @@
+package com.falljepa.mobile.network
+
+import retrofit2.http.*
+
+/**
+ * Cloud REST surface (Common Contract Sections 2.2, 2.5, 2.6, 3.3–3.7, 3.9).
+ * Only the endpoints the Mobile client needs — nothing else.
+ */
+interface FallJepaApi {
+
+    // ---- auth ----------------------------------------------------------
+    @POST("api/v1/auth/login")
+    suspend fun login(@Body body: LoginRequest): ApiEnvelope<LoginData>
+
+    @POST("api/v1/auth/refresh")
+    suspend fun refresh(@Body body: RefreshRequest): ApiEnvelope<LoginData>
+
+    @POST("api/v1/auth/logout")
+    suspend fun logout(@Body body: RefreshRequest): ApiEnvelope<Any>
+
+    @PUT("api/v1/push/registrations/{installationId}")
+    suspend fun registerPush(
+        @Path("installationId") installationId: String,
+        @Body body: PushRegistration,
+    ): ApiEnvelope<Any>
+
+    @DELETE("api/v1/push/registrations/{installationId}")
+    suspend fun unregisterPush(@Path("installationId") installationId: String): ApiEnvelope<Any>
+
+    // ---- resident / device / status -------------------------------------
+    @GET("api/v1/residents")
+    suspend fun residents(): ApiEnvelope<List<ResidentDto>>
+
+    @GET("api/v1/devices")
+    suspend fun devices(): ApiEnvelope<List<DeviceDto>>
+
+    @GET("api/v1/devices/{id}")
+    suspend fun device(@Path("id") id: String): ApiEnvelope<DeviceDto>
+
+    @GET("api/v1/status")
+    suspend fun status(): ApiEnvelope<StatusDto>
+
+    // ---- alarms ---------------------------------------------------------
+    @GET("api/v1/alarms")
+    suspend fun alarms(@Query("state") state: String? = null): ApiEnvelope<List<AlarmDto>>
+
+    @GET("api/v1/alarms/{id}")
+    suspend fun alarm(@Path("id") id: String): ApiEnvelope<AlarmDto>
+
+    @POST("api/v1/alarms/{id}/assign")
+    suspend fun assign(@Path("id") id: String): ApiEnvelope<AlarmDto>
+
+    @POST("api/v1/alarms/{id}/acknowledge")
+    suspend fun acknowledge(@Path("id") id: String): ApiEnvelope<AlarmDto>
+
+    @POST("api/v1/alarms/{id}/resolve")
+    suspend fun resolve(@Path("id") id: String, @Body body: ResolveRequest): ApiEnvelope<AlarmDto>
+
+    // ---- events ---------------------------------------------------------
+    @GET("api/v1/events")
+    suspend fun events(): ApiEnvelope<List<EventDto>>
+
+    @GET("api/v1/events/{id}")
+    suspend fun event(@Path("id") id: String): ApiEnvelope<EventDto>
+
+    // ---- live video -----------------------------------------------------
+    @POST("api/v1/live/session")
+    suspend fun liveSession(@Query("device_id") deviceId: String): ApiEnvelope<LiveSessionDto>
+}

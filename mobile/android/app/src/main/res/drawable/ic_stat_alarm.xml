@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Status-bar icon for fall alarms.
+
+  Android renders notification icons as a single-colour alpha mask, so this is a solid
+  white silhouette with no fills or strokes — anything else shows up as a grey blob.
+  The shape is a person falling: a head plus a body tipped past horizontal, which stays
+  legible at 24dp where a detailed pictogram would not.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFFFF">
+
+    <!-- head -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.5,4.5m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0" />
+
+    <!-- body, tipped -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.9,8.1L11.2,9.9L9.4,13.2L10.9,14.1L12.3,11.7L14.1,10.8L13.2,15.6L9.3,18.4L10.2,20L14.6,16.9C15,16.6 15.2,16.2 15.3,15.7L16.2,10.8L18.1,12.5L19.4,11.2L16.9,8.8C16.4,8.3 15.7,8 14.9,8.1Z" />
+
+    <!-- legs, splayed -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M13.4,16.9L11.2,20.6L12.8,21.5L15.1,17.7Z" />
+</vector>

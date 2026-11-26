@@ -1,0 +1,933 @@
+"""Operator views for monitoring, triage, history and administration."""
+
+from datetime import datetime
+
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget,
+)
+
+from . import theme
+from .analytics import Analytics
+from .enrollment import EnrollmentPage
+from .media import SnapshotFeed, SnapshotSurface, VideoPanel
+from .workspace import Workspaces
+from .widgets import (
+    ADMINS, DEVICE, OPERATORS, RESULT, RISK, ROLE, STATUS, DataTable, TableCell,
+    button, combo, label, lead_time, local_time, panel, parse_time, pct, risk_badge,
+)
+
+
+def priority(record):
+    return {"CRITICAL": 0, "WARNING": 1, "SAFE": 2}.get(record.get("risk_level"), 3)
+
+
+def today(record):
+    time = parse_time(record.get("created_at"))
+    return bool(time and time.date() == datetime.now().date())
+
+
+def active(record):
+    return record.get("status") != "RESOLVED"
+
+
+def task_status(record):
+    value = record.get("status") or record.get("result")
+    return {"PENDING": "已受理", "SUCCEEDED": "成功", "FAILED": "失败"}.get(value, value)
+
+
+class Pages:
+    def __init__(self, window):
+        self.window = window
+        self.views = {}
+        self.tables = {}
+        self.table_status = {}
+        self.filters = {}
+        self.filter_reset = {}
+        self.selected_alarm = None
+        self.dashboard_signature = None
+        self.table_signatures = {}
+        self.rooms_signatures = {}
+        self.room_feeds = {}
+        self.room_details = {}
+        self.workspaces = Workspaces(window)
+
+    def add(self, key, title, caption):
+        widget = QWidget(objectName="workspace")
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(28, 22, 28, 22)
+        layout.setSpacing(14)
+        heading = label(title, "title")
+        heading.setAccessibleName(title)
+        layout.addWidget(heading)
+        if caption:
+            explanation = label(caption, "muted")
+            explanation.setWordWrap(True)
+            layout.addWidget(explanation)
+        self.views[key] = widget
+        return layout
+
+    def create(self):
+        self.make_dashboard()
+        self.make_rooms("rooms", "多画面", "按房间查看通道风险。选择任一房间进入视频查看。")
+        self.make_live()
+        self.make_alarms()
+        self.make_history()
+        self.make_devices()
+        self.make_people()
+        enrollment_layout = self.add("enrollment", "跨端接入", "管理移动端与 Edge 的机构接入。")
+        self.enrollment = EnrollmentPage(self.window)
+        enrollment_layout.addWidget(self.enrollment, 1)
+        self.make_models()
+        self.make_analytics()
+        self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
+        self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
+        self.workspaces.make_activity(self.add("activity", "交接记录", "按时间查看已同步告警的处置步骤，以及本次会话的命令与部署回执。"))
+        self.workspaces.make_help(self.add("help", "帮助中心", "按任务查找操作与排障指南。"))
+        self.make_diagnostics()
+        return self.views
+
+    def make_dashboard(self):
+        page = self.add("dashboard", "值班总览", "")
+        self.shift_summary = label("登录后查看当前值班情况。", "muted")
+        self.shift_summary.setWordWrap(True)
+        page.addWidget(self.shift_summary)
+        self.dashboard_connect = button("连接数据来源", self.window.show_login, primary=True)
+        page.addWidget(self.dashboard_connect, 0, Qt.AlignmentFlag.AlignLeft)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget(objectName="workspace")
+        scroll.setWidget(content)
+        page.addWidget(scroll, 1)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 4, 4)
+        layout.setSpacing(14)
+        self.workspaces.make_onboarding(layout)
+        metrics = QHBoxLayout()
+        metrics.setSpacing(10)
+        self.metrics = {}
+        for key, name, detail in (
+            ("active", "活跃告警", "尚未关闭"),
+            ("online", "在线设备", "在线 / 已接入"),
+            ("warning", "今日预警", "自本地时间 00:00"),
+            ("critical", "今日高危", "自本地时间 00:00"),
+            ("residents", "监护对象", "当前账号范围"),
+        ):
+            card, content = panel(margin=14, spacing=3)
+            content.addWidget(label(name, "muted"))
+            value = label("—", "metric")
+            if key == "critical":
+                value.setStyleSheet(f"color: {theme.RED};")
+            content.addWidget(value)
+            content.addWidget(label(detail, "muted"))
+            self.metrics[key] = value
+            metrics.addWidget(card, 1)
+        layout.addLayout(metrics)
+        grid = QHBoxLayout()
+        grid.setSpacing(14)
+        queue, queue_layout = panel()
+        heading = QHBoxLayout()
+        heading.addWidget(label("待处置队列", "section"))
+        heading.addStretch()
+        heading.addWidget(button("告警中心", lambda: self.window.navigate("alarms"), primary=True))
+        queue_layout.addLayout(heading)
+        self.queue = QVBoxLayout()
+        self.queue.setSpacing(8)
+        queue_layout.addLayout(self.queue)
+        self.recent_panel = QWidget()
+        recent_body = QVBoxLayout(self.recent_panel)
+        recent_body.setContentsMargins(0, 4, 0, 0)
+        recent_heading = QHBoxLayout()
+        recent_heading.addWidget(label("最近事件", "section"))
+        recent_heading.addStretch()
+        recent_heading.addWidget(button("事件历史", lambda: self.window.navigate("history")))
+        recent_body.addLayout(recent_heading)
+        self.recent_events = QVBoxLayout()
+        self.recent_events.setSpacing(2)
+        recent_body.addLayout(self.recent_events)
+        queue_layout.addWidget(self.recent_panel)
+        queue_layout.addStretch()
+        grid.addWidget(queue, 6)
+        overview, overview_layout = panel()
+        room_heading = QHBoxLayout()
+        room_heading.addWidget(label("房间状态", "section"))
+        room_heading.addStretch()
+        room_heading.addWidget(button("查看多画面", lambda: self.window.navigate("rooms")))
+        overview_layout.addLayout(room_heading)
+        self.overview = QGridLayout()
+        self.overview.setSpacing(8)
+        overview_layout.addLayout(self.overview)
+        self.lead = label("平均提前预警  —", "muted")
+        overview_layout.addWidget(self.lead)
+        overview_layout.addStretch()
+        grid.addWidget(overview, 5)
+        layout.addLayout(grid, 1)
+
+    def make_rooms(self, key, title, caption):
+        layout = self.add(key, title, caption)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget(objectName="workspace")
+        grid = QGridLayout(body)
+        grid.setContentsMargins(0, 0, 8, 0)
+        grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        grid.setSpacing(12)
+        scroll.setWidget(body)
+        layout.addWidget(scroll, 1)
+        setattr(self, key + "_grid", grid)
+
+    def make_live(self):
+        layout = self.add("live", "实时监控", "选择已上线的通道查看实时画面。")
+        controls = QHBoxLayout()
+        controls.addWidget(label("监控通道", "muted"))
+        self.live_channels = combo([])
+        self.live_channels.setAccessibleName("监控通道")
+        self.live_channels.currentIndexChanged.connect(self.window.stop_live_media)
+        controls.addWidget(self.live_channels, 1)
+        self.live_open = button("打开视频", self.window.request_live, primary=True)
+        controls.addWidget(self.live_open)
+        controls.addWidget(button("结束视频", self.window.stop_live_media))
+        layout.addLayout(controls)
+        self.live_media = VideoPanel("选择在线通道后打开视频。")
+        layout.addWidget(self.live_media.widget, 1)
+
+    def controls(self, layout, key, items, action_text, action):
+        search_bar = QHBoxLayout()
+        search = QLineEdit()
+        search.setPlaceholderText("房间、监护对象或编号")
+        search.setAccessibleName("搜索房间、对象或编号")
+        search.setClearButtonEnabled(True)
+        search.textChanged.connect(self.render)
+        search_label = label("搜索", "muted")
+        search_label.setBuddy(search)
+        search_bar.addWidget(search_label)
+        search_bar.addWidget(search, 2)
+        search_bar.addStretch(1)
+        action_button = button(action_text, action, primary=True)
+        search_bar.addWidget(action_button)
+        layout.addLayout(search_bar)
+        bar = QHBoxLayout()
+        filters = []
+        for title, values in items:
+            field = combo(values)
+            field.setAccessibleName(title)
+            field_label = label(title, "muted")
+            field_label.setBuddy(field)
+            field.currentIndexChanged.connect(self.render)
+            bar.addWidget(field_label)
+            bar.addWidget(field)
+            filters.append(field)
+        reset = button("重置筛选", lambda: self.clear_filters(key))
+        reset.setEnabled(False)
+        self.filter_reset[key] = reset
+        bar.addStretch()
+        bar.addWidget(reset)
+        layout.addLayout(bar)
+        self.filters[key] = (search, *filters)
+        return action_button
+
+    def clear_filters(self, key):
+        search, *selectors = self.filters[key]
+        with QSignalBlocker(search):
+            search.clear()
+        for field in selectors:
+            with QSignalBlocker(field):
+                field.setCurrentIndex(0)
+        self.render()
+
+    def make_alarms(self):
+        layout = self.add("alarms", "告警中心", "按风险、处置阶段和房间筛选，查看接手人员与关联事件。")
+        layout.addWidget(button("打开处置看板", lambda: self.window.navigate("board")), 0, Qt.AlignmentFlag.AlignRight)
+        self.controls(
+            layout, "alarms", [
+                ("告警状态", [("active", "所有活跃"), ("", "全部状态"), *STATUS.items()]),
+                ("风险等级", [("", "所有风险"), *[(key, RISK[key][0]) for key in ("WARNING", "CRITICAL", "SAFE")]]),
+            ], "刷新", self.window.refresh,
+        )
+        split = QHBoxLayout()
+        table = self.make_table("alarms", ["房间 / 对象", "风险", "处置阶段", "处理人", "发生时间"], "告警")
+        for index, width in enumerate((123, 72, 85, 82, 116)):
+            table.setColumnWidth(index, width)
+        table.itemSelectionChanged.connect(self.render_alarm_preview)
+        table.itemActivated.connect(lambda _: self.window.open_alarm_event())
+        table_column = QVBoxLayout()
+        table_column.addWidget(self.table_status["alarms"])
+        table_column.addWidget(table, 1)
+        table_column.addWidget(table.controls())
+        split.addLayout(table_column, 7)
+        preview, box = panel()
+        preview.setMinimumWidth(268)
+        self.alarm_preview = box
+        split.addWidget(preview, 4)
+        layout.addLayout(split, 1)
+
+    def make_history(self):
+        layout = self.add("history", "事件历史", "搜索模型事件，打开详情查看证据、风险曲线与人工反馈。")
+        self.history_details = self.controls(
+            layout, "history", [
+                ("人工标签", [("", "所有标签"), *RESULT.items()]),
+                ("风险等级", [("", "所有风险"), *[(key, RISK[key][0]) for key in ("WARNING", "CRITICAL", "SAFE")]]),
+                ("事件时段", [("", "全部时段"), ("today", "今日")]),
+            ], "打开事件详情", self.window.open_history_event,
+        )
+        table = self.add_table(
+            layout, "history", ["房间 / 对象", "风险", "人工标签", "录像", "发生时间"],
+            self.window.open_history_event, 1,
+        )
+        table.itemSelectionChanged.connect(self.update_history_action)
+
+    def update_history_action(self):
+        self.history_details.setEnabled(self.tables["history"].current_id() is not None)
+
+    def make_table(self, key, headers, name):
+        table = DataTable(headers, f"{name}列表")
+        status = label("", "tableState")
+        status.setWordWrap(True)
+        self.tables[key] = table
+        self.table_status[key] = status
+        return table
+
+    def add_table(self, layout, key, headers, callback=None, stretch=0):
+        name = {
+            "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
+            "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
+        }[key]
+        table = self.make_table(key, headers, name)
+        if callback:
+            table.itemActivated.connect(lambda _: callback())
+        layout.addWidget(self.table_status[key])
+        layout.addWidget(table, stretch)
+        layout.addWidget(table.controls())
+        return table
+
+    def make_devices(self):
+        layout = self.add("devices", "设备管理", "查看 Edge 状态、版本与最后心跳，发送命令后可查看设备回执。")
+        bar = QHBoxLayout()
+        bar.addStretch()
+        bar.addWidget(button("刷新", self.window.refresh))
+        self.device_ping = button("连通测试", self.window.device_ping)
+        bar.addWidget(self.device_ping)
+        self.device_edit = button("调整设备配置", self.window.device_config, primary=True)
+        bar.addWidget(self.device_edit)
+        layout.addLayout(bar)
+        table = self.add_table(
+            layout, "devices", ["设备名称", "状态", "通道", "模型版本", "最后心跳"],
+            self.window.device_details, 3,
+        )
+        table.itemSelectionChanged.connect(self.update_device_action)
+        layout.addWidget(label("近期命令回执", "section"))
+        self.add_table(layout, "commands", ["设备", "命令", "状态", "任务编号"], stretch=2)
+
+    def update_device_action(self):
+        device = self.window.record("devices", self.tables["devices"].current_id())
+        selected = self.window.role in ADMINS and device is not None
+        if selected and self.window.relay_mode:
+            selected = device.get("device_status") != "OFFLINE"
+        self.device_edit.setEnabled(selected)
+        self.device_ping.setEnabled(selected)
+
+    def make_people(self):
+        layout = self.add("people", "人员与住户", "查看当前会话可访问的监护对象与团队成员。")
+        search_row = QHBoxLayout()
+        search_label = label("搜索人员", "muted")
+        self.people_search = QLineEdit()
+        self.people_search.setAccessibleName("按姓名、账号、房间或编号搜索人员")
+        self.people_search.setPlaceholderText("姓名、账号、房间或编号")
+        self.people_search.setClearButtonEnabled(True)
+        self.people_search.textChanged.connect(self.render)
+        search_label.setBuddy(self.people_search)
+        search_row.addWidget(search_label)
+        search_row.addWidget(self.people_search, 1)
+        search_row.addWidget(label("团队角色", "muted"))
+        self.people_role = combo([("", "全部角色"), *ROLE.items()])
+        self.people_role.setAccessibleName("按团队角色筛选")
+        self.people_role.currentIndexChanged.connect(self.render)
+        search_row.addWidget(self.people_role)
+        layout.addLayout(search_row)
+        group = QHBoxLayout()
+        residents, resident_box = panel()
+        resident_box.addWidget(label("监护对象", "section"))
+        self.add_table(resident_box, "residents", ["对象", "房间", "编号"], stretch=1)
+        group.addWidget(residents, 1)
+        users, users_box = panel()
+        users_box.addWidget(label("团队成员", "section"))
+        self.add_table(users_box, "users", ["成员", "角色", "编号"], stretch=1)
+        group.addWidget(users, 1)
+        layout.addLayout(group, 1)
+
+    def make_models(self):
+        layout = self.add("models", "AI 模型管理", "查看模型版本、指标与部署结果。")
+        self.model_note = label("本机中继显示 Edge 上报的模型版本。远程模型部署需连接机构 Cloud。", "muted")
+        layout.addWidget(self.model_note)
+        bar = QHBoxLayout()
+        bar.addStretch()
+        self.model_details = button("模型指标", self.window.model_details)
+        bar.addWidget(self.model_details)
+        self.model_rollback = button("回滚所选版本", lambda: self.window.model_action("rollback"))
+        self.model_deploy = button("部署所选版本", lambda: self.window.model_action("deploy"), primary=True)
+        bar.addWidget(self.model_rollback)
+        bar.addWidget(self.model_deploy)
+        layout.addLayout(bar)
+        table = self.add_table(
+            layout, "models", ["模型", "版本", "阶段", "数据集", "部署设备数"],
+            self.window.model_details, 1,
+        )
+        table.itemSelectionChanged.connect(self.update_model_actions)
+        layout.addWidget(label("近期部署任务", "section"))
+        self.add_table(layout, "deployments", ["任务", "模型", "设备", "结果"], stretch=1)
+
+    def update_model_actions(self):
+        selected = self.tables["models"].current_id() is not None
+        allowed = selected and self.window.role in ADMINS and not self.window.relay_mode
+        self.model_details.setEnabled(selected)
+        self.model_deploy.setEnabled(allowed)
+        self.model_rollback.setEnabled(allowed)
+        self.model_note.setVisible(self.window.relay_mode)
+
+    def make_analytics(self):
+        layout = self.add("analytics", "处置统计", "按发生日期汇总当前会话的数据。提前量仅统计已有实测数值的确认跌倒事件。")
+        self.analytics = Analytics(self.window, layout)
+        self.add_table(layout, "analytics", ["房间", "事件数", "预警", "高危", "活跃告警"], stretch=1)
+
+    def make_diagnostics(self):
+        page = self.add("diagnostics", "设置与诊断", "配置数据来源并检查连接、实时推送和事件视频。")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget(objectName="workspace")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 6, 0)
+        layout.setSpacing(12)
+        scroll.setWidget(body)
+        page.addWidget(scroll, 1)
+        account, account_details = panel()
+        account_details.addWidget(label("登录与连接", "section"))
+        self.account_summary = label("", "muted")
+        self.account_summary.setWordWrap(True)
+        account_details.addWidget(self.account_summary)
+        account_actions = QHBoxLayout()
+        account_actions.addWidget(button("连接设置", self.window.show_login, primary=True))
+        self.sign_out_button = button("退出登录", self.window.sign_out)
+        account_actions.addWidget(self.sign_out_button)
+        account_actions.addStretch()
+        account_details.addLayout(account_actions)
+        layout.addWidget(account)
+        self.pairing_panel, pairing = panel()
+        pairing.addWidget(label("连接 Edge", "section"))
+        if self.window.relay:
+            self.make_pairing(pairing)
+        layout.addWidget(self.pairing_panel)
+        frame, inner = panel()
+        inner.addWidget(label("连接诊断", "section"))
+        self.diagnostic_summary = label("", "muted")
+        self.diagnostic_summary.setWordWrap(True)
+        self.diagnostic_summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        inner.addWidget(self.diagnostic_summary)
+        bar = QHBoxLayout()
+        self.run_diagnostics = button("检查 REST / WS / 视频", self.window.diagnose)
+        bar.addWidget(self.run_diagnostics)
+        bar.addWidget(button("复制诊断摘要", self.window.copy_diagnostics))
+        bar.addWidget(button("值班帮助（F1）", self.window.show_help))
+        bar.addStretch()
+        inner.addLayout(bar)
+        layout.addWidget(frame)
+        self.demo_panel, inner = panel()
+        inner.addWidget(label("演示场景控制", "section"))
+        scenario = combo([
+            ("normal", "恢复正常"), ("new_alarm", "推送一条新告警"),
+            ("ws_disconnect", "断开 WebSocket 一次"), ("video_unavailable", "视频不可用"),
+            ("401", "401 未登录"), ("403", "403 无权限"), ("404", "404 找不到资源"),
+            ("500", "500 服务异常"), ("timeout", "请求超时"), ("cloud_offline", "云服务离线"),
+        ])
+        scenario.setAccessibleName("演示场景")
+        scenario_bar = QHBoxLayout()
+        scenario_bar.addWidget(scenario)
+        scenario_bar.addWidget(button("应用场景", lambda: self.window.scenario(scenario.currentData())))
+        scenario_bar.addStretch()
+        inner.addLayout(scenario_bar)
+        layout.addWidget(self.demo_panel)
+        self.workspaces.make_preferences(layout)
+        layout.addStretch()
+
+    def make_pairing(self, layout):
+        relay = self.window.relay
+        local = relay.host in {"127.0.0.1", "::1", "localhost"}
+        address = f"http://127.0.0.1:{relay.port}"
+        details = [f"同机运行 Edge 时，中继地址使用 {address}。"]
+        if local:
+            details.append("跨电脑接入时，以 --relay-host 0.0.0.0 启动本程序，然后使用 PC 的局域网 IPv4 地址。")
+        elif relay.host == "0.0.0.0":
+            details.append(f"跨电脑接入时，用 PC 的局域网 IPv4 地址替换 127.0.0.1，端口为 {relay.port}。")
+        else:
+            details.append(f"跨电脑接入时，使用 http://{relay.host}:{relay.port}。")
+        details.append("将地址和接入令牌填入 Edge 的中继配置。")
+        help_label = label("\n".join(details), "muted")
+        help_label.setWordWrap(True)
+        help_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(help_label)
+
+        def copy(value, message):
+            QApplication.clipboard().setText(value)
+            self.window.inform(message)
+
+        actions = QHBoxLayout()
+        actions.addWidget(button("复制同机中继地址", lambda: copy(address, "已复制同机中继地址。")))
+        actions.addWidget(button("复制 Edge 接入令牌", lambda: copy(relay.edge_token, "已复制 Edge 接入令牌。")))
+        actions.addStretch()
+        layout.addLayout(actions)
+
+    @staticmethod
+    def clear(layout):
+        while layout.count():
+            child = layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+
+    def filtered(self, key, records):
+        search, first, level, *extra = self.filters[key]
+        terms, choice = search.text().casefold().split(), first.currentData()
+        level = level.currentData()
+        for record in records:
+            if terms:
+                searchable = " ".join(str(record.get(name) or "") for name in (
+                    "alarm_id", "event_id", "room_name", "resident_name", "resident_id",
+                    "camera_name", "camera_id", "device_id",
+                )).casefold()
+                if any(term not in searchable for term in terms):
+                    continue
+            if level and record.get("risk_level") != level:
+                continue
+            if extra and extra[0].currentData() == "today" and not today(record):
+                continue
+            if key == "alarms" and choice and (not active(record) if choice == "active" else record.get("status") != choice):
+                continue
+            if key == "history" and choice and (record.get("result") or "UNKNOWN") != choice:
+                continue
+            yield record
+
+    def render(self, *_):
+        state = self.window.state
+        self.workspaces.sync()
+        self.window.navigation["enrollment"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
+        key = self.window.page
+        if key == "dashboard":
+            self.workspaces.render_onboarding()
+            self.recent_panel.setVisible(self.workspaces.saved.get("show_recent_events", True))
+            self.render_dashboard(state)
+        elif key == "rooms":
+            self.render_rooms(key)
+        elif key == "live":
+            self.render_live()
+        elif key == "alarms":
+            all_alarms = state.get("alarms", [])
+            alarms = sorted(self.filtered(key, all_alarms), key=lambda alarm: alarm.get("created_at") or 0, reverse=True)
+            alarms.sort(key=priority)
+            data = [
+                (alarm["alarm_id"], (self.place(alarm),
+                                     TableCell(RISK.get(alarm.get("risk_level"), RISK["UNKNOWN"])[0], 3 - priority(alarm)),
+                                     STATUS.get(alarm.get("status"), alarm.get("status")),
+                                     self.window.user_name(alarm.get("handler_user_id")),
+                                     TableCell(local_time(alarm.get("created_at")), alarm.get("created_at"))))
+                for alarm in alarms
+            ]
+            table = self.tables[key]
+            self.render_rows(key, data, total=len(all_alarms))
+            if self.selected_alarm:
+                table.select_id(self.selected_alarm)
+                self.selected_alarm = None
+            self.render_alarm_preview()
+        elif key == "history":
+            all_events = state.get("events", [])
+            events = sorted(self.filtered(key, all_events), key=lambda event: event.get("created_at") or 0, reverse=True)
+            self.render_rows(key, [
+                (event["event_id"], (self.place(event),
+                                     TableCell(RISK.get(event.get("risk_level"), RISK["UNKNOWN"])[0], 3 - priority(event)),
+                                     RESULT.get(event.get("result"), "待确认"),
+                                     "可查询" if event.get("video_available") is not False else "暂无",
+                                     TableCell(local_time(event.get("created_at")), event.get("created_at"))))
+                for event in events
+            ], total=len(all_events))
+            self.update_history_action()
+        elif key == "devices":
+            self.render_rows(key, [
+                (d["device_id"], (d.get("name") or d["device_id"], DEVICE.get(d.get("device_status"), "未知"),
+                                  len(d.get("cameras") or []), d.get("model_version"),
+                                  TableCell(local_time(d.get("last_seen")), d.get("last_seen"))))
+                for d in state.get("devices", [])
+            ])
+            self.update_device_action()
+            self.render_rows("commands", [
+                (command["command_id"], (
+                    (self.window.record("devices", command.get("device_id")) or {}).get("name") or command.get("device_id"),
+                    command.get("command_type"), task_status(command), command["command_id"],
+                ))
+                for command in reversed(state.get("commands", []))
+            ])
+        elif key == "people":
+            search = self.people_search.text().strip().casefold()
+            role = self.people_role.currentData()
+            residents = state.get("residents", [])
+            users = state.get("users", [])
+
+            def matches(person, fields):
+                return not search or any(search in str(person.get(field) or "").casefold() for field in fields)
+
+            self.render_rows("residents", [
+                (p["resident_id"], (p.get("name"), p.get("room_name"), p["resident_id"]))
+                for p in residents if matches(p, ("name", "room_name", "resident_id"))
+            ], total=len(residents))
+            self.render_rows("users", [
+                (p["user_id"], (p.get("display_name") or p.get("username"), ROLE.get(p.get("role"), p.get("role")), p["user_id"]))
+                for p in users if (not role or p.get("role") == role) and matches(p, ("display_name", "username", "user_id"))
+            ], total=len(users))
+        elif key == "models":
+            self.render_rows("models", [
+                (m["model_id"], (m.get("name"), m.get("model_version"),
+                                 {"PRODUCTION": "生产", "CANDIDATE": "候选", "ARCHIVED": "归档"}.get(m.get("stage"), m.get("stage")),
+                                 m.get("dataset_version"), m.get("deployed_devices")))
+                for m in state.get("models", [])
+            ])
+            self.update_model_actions()
+            self.render_rows("deployments", [
+                (m.get("deployment_id", m.get("command_id")), (
+                    m.get("deployment_id", m.get("command_id")), m.get("model_id") or m.get("model_version"),
+                    ", ".join(m.get("device_ids") or []) or m.get("device_id"), task_status(m)))
+                for m in state.get("deployments", [])
+            ])
+        elif key == "analytics":
+            self.render_rows(key, self.analytics.update(state))
+        elif key == "reports":
+            self.workspaces.render_reports()
+        elif key == "enrollment":
+            self.enrollment.render()
+        elif key == "board":
+            self.workspaces.render_board()
+        elif key == "activity":
+            self.workspaces.render_activity()
+        elif key == "diagnostics":
+            self.workspaces.render_preferences()
+            self.demo_panel.setVisible(self.window.mock is not None)
+            self.pairing_panel.setVisible(self.window.relay_mode and bool(self.window.relay))
+            self.sign_out_button.setEnabled(self.window.controller is not None and not self.window.busy)
+            self.run_diagnostics.setEnabled(self.window.controller is not None and not self.window.busy)
+            user = state.get("user") or {}
+            if user:
+                username = user.get("display_name") or user.get("username") or "当前账号"
+                server = self.window.controller.cloud.config.base_url
+                self.account_summary.setText(f"{username}   ·   {ROLE.get(self.window.role, '角色未知')}\n{self.window.mode_name}  ·  {server}")
+            else:
+                self.account_summary.setText("请选择真实数据来源或进入演示模式。")
+            diagnostic = state.get("diagnostics", {})
+            self.diagnostic_summary.setText(
+                f"{self.window.mode_name}   ·   API v1 / 协议 1.0\n"
+                f"REST {diagnostic.get('api', '—')}   ·   WebSocket {diagnostic.get('websocket', '—')}   ·   JWT {diagnostic.get('auth', '—')}\n"
+                f"最近同步  {local_time(diagnostic.get('last_sync_at'))}   ·   最近推送  {local_time(diagnostic.get('last_message_at'))}\n"
+                + "\n".join(str(diagnostic[k]) for k in ("api_error", "websocket_error", "auth_error") if diagnostic.get(k))
+                + "".join(f"\n受限接口 {name}  {error}" for name, error in diagnostic.get("limited_endpoints", {}).items())
+            )
+
+    def render_rows(self, key, data, *, total=None):
+        if self.table_signatures.get(key) != data:
+            self.table_signatures[key] = data
+            self.tables[key].set_records(data)
+        if key in self.filters:
+            search, *selectors = self.filters[key]
+            self.filter_reset[key].setEnabled(bool(search.text()) or any(field.currentIndex() for field in selectors))
+        count = len(data)
+        diagnostics = self.window.state.get("diagnostics", {})
+        if count:
+            description = f"显示 {count} / {total} 条" if total is not None and total != count else f"共 {count} 条"
+            if diagnostics.get("api") in {"ERROR", "OFFLINE"}:
+                description += " · 连接异常，显示已同步的数据"
+        elif total:
+            detail = "可修改或重置筛选条件。"
+            if key in {"users", "residents"}:
+                detail = "可清空搜索或恢复全部角色。"
+            if key == "alarms" and self.filters[key][1].currentData() == "active":
+                detail = "可调整筛选，或选择「全部状态」查看已关闭的告警。"
+            description = f"显示 0 / {total} 条 · 没有匹配的记录。{detail}"
+        elif self.window.relay_mode and key == "residents":
+            description = "本机 Edge 中继暂无住户资料。"
+        elif self.window.relay_mode and key == "deployments":
+            description = "本机 Edge 中继不提供远程部署。"
+        elif key in diagnostics.get("limited_endpoints", {}):
+            description = "当前连接未提供此列表。"
+        elif diagnostics.get("auth") == "UNAUTHORIZED":
+            description = "登录会话已失效，请重新登录。"
+        elif diagnostics.get("api") in {"ERROR", "OFFLINE"}:
+            description = "暂时无法加载列表，检查连接后重试。"
+        elif diagnostics.get("api") == "CONNECTING" or (self.window.busy and not self.window.controller):
+            description = "正在加载数据…"
+        elif not self.window.controller:
+            description = "连接数据来源后可查看数据。"
+        else:
+            description = {
+                "alarms": "暂无告警。",
+                "history": "暂无事件。",
+                "devices": "等待 Edge 首次上报。" if self.window.relay_mode else "当前账号没有可见设备。",
+                "commands": "本次会话暂无命令回执。",
+                "residents": "当前账号没有可见的监护对象。",
+                "users": "当前账号没有可见的团队成员。",
+                "models": "等待 Edge 上报模型版本。" if self.window.relay_mode else "当前暂无可见的模型版本。",
+                "deployments": "本次会话暂无部署任务。",
+                "analytics": "暂无可统计的事件或告警。",
+            }[key]
+        state_label = self.table_status[key]
+        if state_label.text() != description:
+            state_label.setText(description)
+
+    @staticmethod
+    def place(record):
+        return " / ".join(str(v) for v in (record.get("room_name") or record.get("device_id"), record.get("resident_name")) if v)
+
+    def render_dashboard(self, state):
+        devices, events, alarms = (state.get(key, []) for key in ("devices", "events", "alarms"))
+        pending = sorted((alarm for alarm in alarms if active(alarm)), key=lambda a: a.get("created_at") or "", reverse=True)
+        pending.sort(key=priority)
+        rooms = self.window.cameras()
+        synced = bool(state.get("diagnostics", {}).get("last_sync_at"))
+        user = state.get("user") or {}
+        name = user.get("display_name") or user.get("username")
+        self.dashboard_connect.setVisible(not self.window.controller and not self.window.busy)
+        if name and synced:
+            unattended = sum(a.get("status") == "NEW" for a in pending)
+            urgent = sum(a.get("risk_level") == "CRITICAL" for a in pending)
+            if self.window.relay_mode and not devices:
+                self.shift_summary.setText("等待 Edge 首次上报。请在「设置与诊断」查看中继地址和接入令牌。")
+            else:
+                self.shift_summary.setText(f"{name}，当前有 {unattended} 条待接手告警，{urgent} 条高危告警尚未关闭。")
+        elif self.window.busy and not synced:
+            self.shift_summary.setText("正在连接并获取房间、事件和告警数据…")
+        elif not synced:
+            self.shift_summary.setText("连接数据来源后，可查看值班情况。")
+        counts = (
+            len(pending), f"{sum(d.get('device_status') == 'ONLINE' for d in devices)} / {len(devices)}",
+            sum(today(e) and e.get("risk_level") == "WARNING" for e in events),
+            sum(today(e) and e.get("risk_level") == "CRITICAL" for e in events),
+            "—" if self.window.relay_mode else len(state.get("residents", [])),
+        )
+        for metric, value in zip(self.metrics.values(), counts):
+            metric.setText(str(value) if synced else "—")
+        self.lead.setText(f"平均提前预警  {lead_time(events)}")
+        recent = sorted(events, key=lambda event: event.get("created_at") or 0, reverse=True)[:3]
+        signature = (self.window.mode, pending[:3], rooms[:4], recent, state.get("users", []),
+                     synced, self.window.busy and not synced)
+        if signature == self.dashboard_signature:
+            return
+        self.dashboard_signature = signature
+        self.clear(self.queue)
+        unavailable = "正在同步数据…" if self.window.busy else "连接后查看。"
+        for alarm in pending[:3]:
+            card, layout = panel("queueRow", margin=10, spacing=2)
+            card.setProperty("level", alarm.get("risk_level") or "UNKNOWN")
+            top = QHBoxLayout()
+            top.setSpacing(12)
+            top.addWidget(risk_badge(alarm.get("risk_level")))
+            top.addWidget(label(self.place(alarm), "section"))
+            top.addStretch()
+            top.addWidget(button("处置", lambda _, key=alarm["alarm_id"]: self.window.select_alarm(key)))
+            layout.addLayout(top)
+            layout.addWidget(label(
+                f"{STATUS.get(alarm.get('status'), '未知')}  ·  {self.window.user_name(alarm.get('handler_user_id'))}  ·  {local_time(alarm.get('created_at'))}", "muted",
+            ))
+            self.queue.addWidget(card)
+        if not pending:
+            self.queue.addWidget(label("当前没有活跃告警。" if synced else unavailable, "muted"))
+        self.clear(self.recent_events)
+        for event in recent:
+            identifier = event["event_id"]
+            room = event.get("room_name") or event.get("device_id") or "未知房间"
+            timestamp = local_time(event.get("created_at"), "%m-%d %H:%M")
+            level = RISK.get(event.get("risk_level"), RISK["UNKNOWN"])[0]
+            item = button(f"{timestamp}   {room}   ·   {level}", lambda _, key=identifier: self.window.open_event(key))
+            item.setToolTip("打开事件详情")
+            item.setStyleSheet("text-align: left;")
+            self.recent_events.addWidget(item)
+        if not recent:
+            self.recent_events.addWidget(label("当前没有事件。" if synced else unavailable, "muted"))
+        self.clear(self.overview)
+        for i, (device, camera) in enumerate(rooms[:4]):
+            self.overview.addWidget(self.room_card(device, camera, compact=True), i // 2, i % 2)
+        if not rooms:
+            self.overview.addWidget(label("当前没有可监看的通道。" if synced else unavailable, "muted"))
+
+    def room_feed_is_current(self, channel, feed):
+        return self.window.page == "rooms" and self.room_feeds.get(channel) is feed
+
+    def stop_room_feeds(self):
+        for feed in self.room_feeds.values():
+            feed.stop()
+        self.room_feeds.clear()
+        self.room_details.clear()
+        self.rooms_signatures.clear()
+
+    def render_rooms(self, key):
+        grid = getattr(self, key + "_grid")
+        cameras = self.window.cameras()
+        signature = (self.window.mode, [
+            (device["device_id"], camera["camera_id"], device.get("device_status"),
+             camera.get("source_status"), camera.get("name"), camera.get("room_name"),
+             camera.get("resident_name"), camera.get("risk_level"))
+            for device, camera in cameras
+        ])
+        if self.rooms_signatures.get(key) == signature:
+            for device, camera in cameras:
+                self.update_room_details(device, camera)
+            return
+        self.stop_room_feeds()
+        self.rooms_signatures[key] = signature
+        self.clear(grid)
+        for index, (device, camera) in enumerate(cameras):
+            grid.addWidget(self.room_card(device, camera, compact=False), index // 2, index % 2)
+        if not cameras:
+            text = "等待 Edge 上报通道。可在「设置与诊断」查看接入方式。" if self.window.relay_mode else "当前没有可监看的通道。"
+            grid.addWidget(label(text, "muted"))
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+
+    def render_live(self):
+        channels = [
+            ((device["device_id"], camera["camera_id"]), camera.get("room_name") or camera["camera_id"])
+            for device, camera in self.window.cameras() if self.video_channel_ready(device, camera)
+        ]
+        if getattr(self, "live_channel_signature", None) == channels:
+            return
+        self.live_channel_signature = channels
+        self.live_open.setEnabled(bool(channels))
+        select = self.live_channels
+        previous = select.currentData()
+        select.blockSignals(True)
+        select.clear()
+        for key, name in channels:
+            select.addItem(name, key)
+        index = next((i for i in range(select.count()) if select.itemData(i) == previous), -1)
+        if index >= 0:
+            select.setCurrentIndex(index)
+        elif previous is not None:
+            self.window.stop_live_media()
+        select.blockSignals(False)
+        if not channels:
+            self.live_media.message.setText("暂无可用通道。请检查 Edge 心跳与视频源。" if self.window.relay_mode else "暂无在线通道。")
+        elif previous is None or index < 0:
+            self.live_media.message.setText("选择在线通道后打开视频。")
+
+    def video_channel_ready(self, device, camera):
+        if self.window.relay_mode:
+            return device.get("device_status") != "OFFLINE" and camera.get("source_status") == "streaming"
+        if self.window.mode == "cloud" and self.window.controller.cloud.config.cloud_stream:
+            if self.window.role == "VIEWER":
+                return False
+        return device.get("device_status") in {"ONLINE", "DEGRADED"}
+
+    @staticmethod
+    def room_summary(device, camera):
+        details = camera.get("resident_name") or camera.get("name") or camera["camera_id"]
+        if isinstance(camera.get("risk"), (int, float)):
+            details += f"    {pct(camera['risk'])}"
+        if device.get("device_status") == "DEGRADED":
+            details += "    ·    运行降级"
+        return details
+
+    def update_room_details(self, device, camera):
+        channel = (device["device_id"], camera["camera_id"])
+        summary, sample = self.room_details[channel]
+        summary.setText(self.room_summary(device, camera))
+        if sample:
+            sample.setText(f"采样时间  {local_time(camera.get('inferred_at'))}")
+
+    def room_card(self, device, camera, compact):
+        status = device.get("device_status")
+        available = self.video_channel_ready(device, camera)
+        channel = (device["device_id"], camera["camera_id"])
+        frame, layout = panel("room", margin=11, spacing=5)
+        title = camera.get("room_name") or camera.get("name") or camera["camera_id"]
+        heading = QHBoxLayout()
+        heading.addWidget(label(title, "section"))
+        heading.addStretch()
+        if available and camera.get("risk_level"):
+            heading.addWidget(risk_badge(camera.get("risk_level")))
+        else:
+            status_badge = label(f"●  {DEVICE.get(status, '状态未知')}", "status")
+            status_badge.setStyleSheet(f"color: {theme.RED if status == 'ERROR' else theme.MUTED};")
+            heading.addWidget(status_badge)
+        layout.addLayout(heading)
+        summary = label(self.room_summary(device, camera), "muted")
+        layout.addWidget(summary)
+        if not compact:
+            if self.window.relay_mode and available:
+                surface = SnapshotSurface(160)
+                layout.addWidget(surface)
+                frame_message = label("正在等待 Edge 视频…", "muted")
+                layout.addWidget(frame_message)
+                feed = SnapshotFeed(surface, frame_message, self.window.network,
+                                    lambda: self.window.request_room_feed(channel, feed), interval=350)
+                self.room_feeds[channel] = feed
+                self.window.request_room_feed(channel, feed)
+            elif self.window.mock is not None and available:
+                poster = QLabel()
+                image = QPixmap(str(self.window.resources / "mock_room.jpg"))
+                poster.setPixmap(image.scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                poster.setAccessibleName("演示房间预览")
+                layout.addWidget(poster)
+            else:
+                if self.window.relay_mode:
+                    message = "Edge 已离线" if status == "OFFLINE" else "等待 Edge 视频源启动"
+                else:
+                    message = "进入通道查看授权视频" if available else "当前无法查看视频"
+                empty = label(message, "muted")
+                empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                empty.setMinimumHeight(115)
+                layout.addWidget(empty)
+            sample = None
+            if available:
+                sample = label(f"采样时间  {local_time(camera.get('inferred_at'))}", "muted")
+                layout.addWidget(sample)
+            self.room_details[channel] = summary, sample
+        view = button("查看通道", lambda: self.window.open_live(device, camera))
+        view.setEnabled(available)
+        layout.addWidget(view)
+        return frame
+
+    def render_alarm_preview(self):
+        box = self.alarm_preview
+        alarm = self.window.record("alarms", self.tables["alarms"].current_id())
+        signature = (alarm, self.window.role, self.window.state.get("users", []))
+        if getattr(self, "preview_signature", None) == signature:
+            return
+        self.preview_signature = signature
+        self.clear(box)
+        box.addWidget(label("告警详情", "section"))
+        if not alarm:
+            box.addWidget(label("选择一条告警查看详情。", "muted"))
+            box.addStretch()
+            return
+        box.addWidget(risk_badge(alarm.get("risk_level")))
+        box.addWidget(label(self.place(alarm), "section"))
+        status = alarm.get("status")
+        for line in (
+            f"处置阶段  {STATUS.get(status, status)}",
+            f"处理人员  {self.window.user_name(alarm.get('handler_user_id'))}",
+            f"发生时间  {local_time(alarm.get('created_at'))}",
+            f"风险值  {pct(alarm.get('risk'))}",
+        ):
+            box.addWidget(label(line, "muted"))
+        box.addWidget(button("查看关联事件 / 回放", self.window.open_alarm_event, primary=True))
+        if self.window.role in OPERATORS and active(alarm):
+            options = {
+                "NEW": (("分派", "assign"), ("确认", "acknowledge"), ("赶往现场", "on_my_way")),
+                "ASSIGNED": (("重新分派", "assign"), ("确认", "acknowledge"), ("赶往现场", "on_my_way")),
+                "ACKNOWLEDGED": (("赶往现场", "on_my_way"), ("关闭告警", "resolve")),
+                "IN_PROGRESS": (("关闭告警", "resolve"),),
+            }
+            if self.window.controller.cloud.config.cloud_stream:
+                options = {
+                    "NEW": (("分派", "assign"),),
+                    "ASSIGNED": (("确认", "acknowledge"),),
+                    "ACKNOWLEDGED": (("赶往现场", "on_my_way"),),
+                    "IN_PROGRESS": (("关闭告警", "resolve"),),
+                }
+            for title, operation in options.get(status, ()):
+                box.addWidget(button(title, lambda _, action=operation: self.window.alarm_action(action)))
+        box.addStretch()
+

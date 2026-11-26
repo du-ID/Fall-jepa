@@ -1,0 +1,387 @@
+"""MQTT device transport and the optional OBS signed-upload adapter."""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from queue import Empty, SimpleQueue
+import ssl
+from threading import Event, Thread
+from time import time_ns
+from typing import Callable, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import uuid4
+
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
+import paho.mqtt.client as mqtt
+from referencing import Registry, Resource
+
+
+LOG = logging.getLogger(__name__)
+TOPICS = {
+    "HEARTBEAT": "heartbeat",
+    "DEVICE_STATUS": "status",
+    "TELEMETRY": "telemetry",
+    "RISK_UPDATE": "telemetry",
+    "EVENT_CREATED": "event",
+    "ALARM_CREATED": "alarm",
+    "COMMAND": "command",
+    "COMMAND_RESULT": "command",
+    "MODEL_UPDATE": "ota",
+    "UPDATE_RESULT": "ota",
+}
+INBOUND = {"COMMAND", "MODEL_UPDATE"}
+DURABLE = {"EVENT_CREATED", "ALARM_CREATED", "COMMAND_RESULT", "UPDATE_RESULT"}
+CONTRACTS = Path(__file__).resolve().parent.parent / "common" / "contracts"
+SCHEMA_ORIGIN = "https://falljepa.local/contracts/"
+
+
+@lru_cache(maxsize=1)
+def _validator() -> Draft202012Validator:
+    schemas = CONTRACTS / "json-schema"
+    specs = {
+        f"json-schema/{path.name}": json.loads(path.read_text(encoding="utf-8"))
+        for path in schemas.glob("*.schema.json")
+    }
+    enums = json.loads((CONTRACTS / "enums" / "enums.yaml").read_text(encoding="utf-8"))
+    filename = "json-schema/edge-mqtt-envelope.schema.json"
+    edge_envelope = {**specs[filename], "$id": SCHEMA_ORIGIN + filename}
+    specs["enums/enums.yaml"] = {"$schema": edge_envelope["$schema"], **enums}
+    registry = Registry().with_resources(
+        (SCHEMA_ORIGIN + name, Resource.from_contents(spec)) for name, spec in specs.items()
+    )
+    return Draft202012Validator(edge_envelope, registry=registry, format_checker=FormatChecker())
+
+
+def topic_for(message_type: str, device_id: str) -> str:
+    return f"falljepa/v1/device/{device_id}/{TOPICS[message_type]}"
+
+
+def validate_message(message: dict, topic: str | None = None) -> None:
+    _validator().validate(message)
+    device_id = message["device_id"]
+    payload = message["payload"]
+    if topic is not None and topic != topic_for(message["message_type"], device_id):
+        raise ValidationError("Message type or device does not match its MQTT topic")
+    if "device_id" in payload and payload["device_id"] != device_id:
+        raise ValidationError("Payload device does not match its envelope")
+    if message["message_type"] in {"MODEL_UPDATE", "UPDATE_RESULT"}:
+        if "device_ids" in payload and device_id not in payload["device_ids"]:
+            raise ValidationError("Payload target devices do not include its envelope device")
+
+
+def envelope(message_type: str, device_id: str, payload: dict, trace_id: str | None = None) -> dict:
+    message = {
+        "protocol_version": "1.0",
+        "message_id": str(uuid4()),
+        "message_type": message_type,
+        "device_id": device_id,
+        "trace_id": trace_id or str(uuid4()),
+        "published_at": time_ns() // 1_000_000,
+        "payload": dict(payload),
+    }
+    validate_message(message)
+    return message
+
+
+def _encode(message: dict) -> bytes:
+    return json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+
+def decode_message(data: bytes, topic: str) -> dict:
+    def reject_constant(constant: str) -> None:
+        raise ValueError(f"Invalid JSON constant {constant}")
+
+    message = json.loads(data, parse_constant=reject_constant)
+    validate_message(message, topic)
+    return message
+
+
+class Outbox(Protocol):
+    def pending_messages(self, limit: int = 20) -> list[dict]: ...
+
+    def acknowledge_message(self, message_id: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class MqttConfig:
+    device_id: str
+    host: str = ""
+    port: int = 8883
+    tls: bool = True
+    username: str = ""
+    password: str = field(default="", repr=False)
+    client_id: str = ""
+    ca_file: str | None = None
+    cert_file: str | None = None
+    key_file: str | None = None
+
+
+class CloudBridge:
+    """Owns the MQTT connection and drains the durable outbox after broker PUBACK."""
+
+    def __init__(
+        self, config: MqttConfig, store: Outbox, on_command: Callable[[dict], None],
+        on_status: Callable[[str], None],
+    ) -> None:
+        self.config = config
+        self.store = store
+        self.on_command = on_command
+        self.on_status = on_status
+        self._stop = Event()
+        self._wake = Event()
+        self._online = Event()
+        self._acknowledgements: SimpleQueue[int] = SimpleQueue()
+        self._client: mqtt.Client | None = None
+        self._worker: Thread | None = None
+
+    @property
+    def connected(self) -> bool:
+        return self._online.is_set()
+
+    def start(self) -> None:
+        if not self.config.host:
+            self.on_status("disabled")
+            return
+        if self._client is not None:
+            return
+        settings = self.config
+        client = mqtt.Client(
+            mqtt.CallbackAPIVersion.VERSION2,
+            client_id=settings.client_id or settings.device_id,
+            protocol=mqtt.MQTTv311,
+        )
+        if settings.username:
+            client.username_pw_set(settings.username, settings.password)
+        if settings.tls:
+            context = ssl.create_default_context(cafile=settings.ca_file or None)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            if settings.cert_file:
+                context.load_cert_chain(settings.cert_file, settings.key_file or None)
+            client.tls_set_context(context)
+        client.on_connect = self._on_connect
+        client.on_connect_fail = self._on_connect_fail
+        client.on_subscribe = self._on_subscribe
+        client.on_disconnect = self._on_disconnect
+        client.on_message = self._on_message
+        client.on_publish = self._on_publish
+        client.max_queued_messages_set(1)
+        client.reconnect_delay_set(min_delay=1, max_delay=15)
+        self._stop.clear()
+        self._acknowledgements = SimpleQueue()
+        self._client = client
+        self.on_status("connecting")
+        client.connect_async(settings.host, settings.port, keepalive=20)
+        client.loop_start()
+        self._worker = Thread(target=self._drain, name="edge-mqtt-outbox", daemon=True)
+        self._worker.start()
+
+    def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
+        if reason_code.is_failure:
+            self.on_status("disconnected")
+            LOG.warning("MQTT connection rejected: %s", reason_code)
+            return
+        topics = [(topic_for(kind, self.config.device_id), 1) for kind in sorted(INBOUND)]
+        result, _ = client.subscribe(topics)
+        if result != mqtt.MQTT_ERR_SUCCESS:
+            self.on_status("disconnected")
+            LOG.warning("MQTT subscribe could not start: %s", result)
+
+    def _on_connect_fail(self, client, userdata) -> None:
+        self.on_status("disconnected")
+
+    def _on_subscribe(self, client, userdata, mid, reason_codes, properties) -> None:
+        if any(code.is_failure for code in reason_codes):
+            self.on_status("disconnected")
+            LOG.warning("MQTT broker rejected the device command or OTA subscription")
+            return
+        self._online.set()
+        self._wake.set()
+        self.on_status("connected")
+
+    def _on_disconnect(self, client, userdata, flags, reason_code, properties) -> None:
+        self._online.clear()
+        self._wake.set()
+        self.on_status("disconnected")
+
+    def _on_publish(self, client, userdata, mid, reason_code, properties) -> None:
+        if not reason_code.is_failure:
+            self._acknowledgements.put(mid)
+            self._wake.set()
+
+    def _on_message(self, client, userdata, packet) -> None:
+        if packet.retain or len(packet.payload) > 256 * 1024:
+            return
+        try:
+            message = decode_message(packet.payload, packet.topic)
+            if message["message_type"] in INBOUND and message["device_id"] == self.config.device_id:
+                self.on_command(message)
+        except (UnicodeError, ValueError, ValidationError) as error:
+            LOG.warning("MQTT message rejected on %s (%s)", packet.topic, type(error).__name__)
+        except Exception:
+            LOG.exception("Device command callback failed")
+
+    def send(self, message_type: str, payload: dict, trace_id: str | None = None) -> dict:
+        if message_type in DURABLE or message_type in INBOUND:
+            raise ValueError("This message type must use the durable outbox or the Cloud command path")
+        message = envelope(message_type, self.config.device_id, payload, trace_id)
+        client = self._client
+        if client is not None and self.connected:
+            client.publish(topic_for(message_type, self.config.device_id), _encode(message), qos=0)
+        return message
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def _drain(self) -> None:
+        flight: tuple[str, int] | None = None
+        acknowledged = False
+        while not self._stop.is_set():
+            self._wake.wait(1.0)
+            self._wake.clear()
+            if self._stop.is_set():
+                break
+            client = self._client
+            try:
+                while True:
+                    try:
+                        mid = self._acknowledgements.get_nowait()
+                    except Empty:
+                        break
+                    if flight is not None and mid == flight[1]:
+                        acknowledged = True
+                if flight is not None:
+                    if not acknowledged:
+                        continue
+                    self.store.acknowledge_message(flight[0])
+                    flight = None
+                    acknowledged = False
+                    self._wake.set()
+                if not self.connected or client is None:
+                    continue
+                batch = self.store.pending_messages(1)
+                if batch:
+                    message = batch[0]
+                    validate_message(message)
+                    if message["device_id"] != self.config.device_id or message["message_type"] not in DURABLE:
+                        raise ValueError("Outbox entry has a different device or is not durable")
+                    topic = topic_for(message["message_type"], self.config.device_id)
+                    info = client.publish(topic, _encode(message), qos=1)
+                    # Paho keeps QoS 1 in its own reconnect queue even if the socket just closed.
+                    if info.rc in {mqtt.MQTT_ERR_SUCCESS, mqtt.MQTT_ERR_NO_CONN}:
+                        flight = message["message_id"], info.mid
+            except Exception as error:
+                LOG.error("MQTT outbox retry pending (%s)", type(error).__name__)
+                self._stop.wait(2)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        client = self._client
+        if client is not None:
+            client.disconnect()
+            client.loop_stop()
+        if self._worker is not None:
+            self._worker.join(timeout=3)
+        self._client = None
+        self._worker = None
+        self._online.clear()
+
+
+def _https_url(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.fragment:
+        raise ValueError("A valid HTTPS URL without embedded credentials is required")
+    return url
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_https(request: Request, timeout: int):
+    try:
+        return build_opener(_NoRedirect).open(request, timeout=timeout)
+    except HTTPError as error:
+        error.close()
+        raise RuntimeError(f"{request.method} failed with HTTP {error.code}") from None
+    except (URLError, OSError):
+        raise RuntimeError(f"{request.method} connection failed") from None
+
+
+def _post_json(endpoint: str, token: str, payload: dict, timeout: int) -> dict:
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(_https_url(endpoint), _encode(payload), headers, method="POST")
+    with _open_https(request, timeout) as response:
+        data = json.loads(response.read(128 * 1024))
+    if not isinstance(data, dict) or data.get("success") is not True:
+        raise RuntimeError("Cloud rejected the media request")
+    return data
+
+
+@dataclass(frozen=True)
+class UploadTarget:
+    url: str = field(repr=False)
+    object_key: str
+    headers: dict[str, str] = field(default_factory=dict, repr=False)
+
+
+@dataclass(frozen=True)
+class HttpsUploadTargetProvider:
+    """Configurable Cloud signer adapter pending the shared OpenAPI contract."""
+
+    endpoint: str
+    token: str = field(default="", repr=False)
+    timeout: int = 15
+
+    def __call__(self, event_id: str, path: Path) -> UploadTarget:
+        response = _post_json(self.endpoint, self.token, {
+            "event_id": event_id, "content_type": "video/mp4", "size_bytes": path.stat().st_size,
+        }, self.timeout)
+        data = response.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("upload_url"), str):
+            raise RuntimeError("Cloud did not return a signed upload target")
+        return UploadTarget(_https_url(data["upload_url"]), data.get("object_key", ""), data.get("headers", {}))
+
+
+@dataclass(frozen=True)
+class HttpsUploadFinalizer:
+    """Configurable Cloud record update after OBS accepts the upload."""
+
+    endpoint: str
+    token: str = field(default="", repr=False)
+    timeout: int = 15
+
+    def __call__(self, event_id: str, object_key: str) -> None:
+        _post_json(self.endpoint, self.token, {"event_id": event_id, "video_object_key": object_key}, self.timeout)
+
+
+@dataclass(frozen=True)
+class ObsUploader:
+    request_target: Callable[[str, Path], UploadTarget]
+    timeout: int = 30
+
+    def upload(self, event_id: str, path: Path) -> str:
+        path = Path(path)
+        target = self.request_target(event_id, path)
+        if not isinstance(target.object_key, str) or not target.object_key.strip():
+            raise ValueError("Signed upload response did not supply an object key")
+        if not isinstance(target.headers, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in target.headers.items()
+        ):
+            raise ValueError("Signed upload response has invalid HTTP headers")
+        headers = {key.lower(): value for key, value in target.headers.items()}
+        headers.setdefault("content-type", "video/mp4")
+        with path.open("rb") as video:
+            headers["content-length"] = str(path.stat().st_size)
+            request = Request(_https_url(target.url), video, headers, method="PUT")
+            with _open_https(request, self.timeout):
+                return target.object_key

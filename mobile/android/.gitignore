@@ -1,0 +1,25 @@
+# Gradle / Android build output
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# Signing material — must never enter the repo
+*.jks
+*.keystore
+keystore.properties
+release/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Logs / dumps
+*.log
+*.hprof
+app/google-services.json
