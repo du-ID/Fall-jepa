@@ -44,6 +44,7 @@ class CreateDeviceRequest(BaseModel):
     # 登记时声明接入端形态；实际值以设备心跳上报为准
     device_type: Literal["EDGE", "PC", "MOBILE"] = "EDGE"
     platform: str | None = Field(default=None, max_length=32)
+    cameras: list | None = None
 
 
 class UpdateDeviceRequest(BaseModel):
@@ -51,6 +52,7 @@ class UpdateDeviceRequest(BaseModel):
     name: str | None = Field(default=None, max_length=128)
     organization_id: str | None = None
     room_id: str | None = None
+    cameras: list | None = None
 
 
 def _device_dict(
@@ -83,6 +85,7 @@ def _device_dict(
         "last_seen_at": device.last_seen_at.isoformat() if device.last_seen_at else None,
         "risk": state.risk if state else None,
         "risk_level": state.risk_level if state else None,
+        "cameras": device.cameras or [],
     }
 
 
@@ -241,6 +244,7 @@ def create_device(
         device_type=body.device_type,
         platform=(body.platform or "").strip() or None,
         device_status="OFFLINE",
+        cameras=body.cameras,
     )
     db.add(device)
     db.commit()

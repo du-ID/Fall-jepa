@@ -1,14 +1,20 @@
 """风险事件查询（供 PC Manager / Mobile App 使用）。按组织范围服务端过滤。"""
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
+
+from ..audit import record
 
 from .. import models
 from ..db import get_db
 from ..deps import (
+    CARE_STAFF,
     DATA_READ_ROLES,
     FAMILY,
+    ORGANIZATION_ADMIN,
+    SYSTEM_ADMIN,
     bound_resident_ids,
     ensure_can_read_data,
     require_roles,
@@ -21,6 +27,47 @@ from ..response import ok
 from ..serializers import alarm_detail_dict, event_dict, recording_dict
 
 router = APIRouter(tags=["events"], prefix="/events")
+
+FEEDBACK_ROLES = (SYSTEM_ADMIN, ORGANIZATION_ADMIN, CARE_STAFF)
+EVENT_RESULTS = ("CONFIRMED_FALL", "FALSE_ALARM", "NEAR_FALL", "NO_PERSON", "DEVICE_ERROR", "UNKNOWN")
+
+
+class EventFeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    result: str
+    notes: str | None = Field(default=None, max_length=256)
+
+
+@router.post("/{event_id}/feedback")
+def submit_event_feedback(
+    event_id: str,
+    body: EventFeedbackRequest,
+    request: Request,
+    user: User = Depends(require_roles(*FEEDBACK_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """人工填写事件处置结论（无关联告警的事件也适用）。"""
+    if body.result not in EVENT_RESULTS:
+        raise AppError(422, "EVENT_RESULT_INVALID", f"处置结论不合法，可选值：{' / '.join(EVENT_RESULTS)}")
+    event = db.query(models.Event).filter(models.Event.event_id == event_id).first()
+    scope = visible_organization(user)
+    if event is None or (scope is not None and event.organization_id != scope):
+        raise AppError(404, "EVENT_NOT_FOUND", "事件不存在")
+    event.result = body.result
+    event.feedback_notes = body.notes
+    db.commit()
+    db.refresh(event)
+    record(
+        action="event.feedback",
+        actor_user_id=user.user_id,
+        actor_role=user.role,
+        organization_id=event.organization_id,
+        resource_type="event",
+        resource_id=event.event_id,
+        detail={"result": body.result},
+        request=request,
+    )
+    return ok(event_dict(event))
 
 
 def _event_time(event: models.Event) -> datetime:

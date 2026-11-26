@@ -44,6 +44,8 @@ class Device(Base):
     queue_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
     runtime_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 摄像头通道（JSON 列表）；由设备登记/管理员维护，供值班台按房间展示
+    cameras: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -122,6 +124,9 @@ class Event(Base):
     model_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # 事件发生时间（UTC 毫秒）
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)  # 云端接收时间
+    # 人工处置结论（无告警的事件也可填写）
+    result: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    feedback_notes: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
 
 class Recording(Base):

@@ -29,6 +29,11 @@ def event_dict(event: models.Event, room_name: str | None = None) -> dict:
         "model_version": event.model_version,
         "created_at": event.created_at,
         "received_at": to_ms(event.received_at),
+        "feedback": (
+            {"result": event.result, "notes": event.feedback_notes}
+            if event.result
+            else None
+        ),
     }
 
 
