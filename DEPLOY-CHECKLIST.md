@@ -288,6 +288,10 @@ docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/verify-edge.py
 - RDS 2C4G + DCS 1GB 均**按需计费**，演示结束在控制台**停止或释放**。
 - 停止 RDS/DCS 实例后计算资源不计费，但存储/备份仍计费。
 - 演示静默：`docker stop falljepa-edge`（停止模拟数据上报）。
+- **日常省钱（反复开关）**：
+  - `sh deploy/cloud-down.sh`：停应用容器（falljepa/edge/nginx），并提示去控制台停止 RDS/DCS；
+  - `sh deploy/cloud-up.sh`：启动应用并做 `/health` 自检（前提：RDS/DCS 已在控制台启动为「运行中」）；
+  - 顺序要点：**先开云实例、再启应用；先停应用、再停云实例**，避免后端连不上库反复重启。
 
 ---
 
