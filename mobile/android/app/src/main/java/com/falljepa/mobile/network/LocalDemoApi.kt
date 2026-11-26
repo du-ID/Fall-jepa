@@ -102,6 +102,10 @@ internal object LocalDemoApi : FallJepaApi {
         it.copy(state = "ACKNOWLEDGED")
     }
 
+    override suspend fun inProgress(id: String) = updateAlarm(id, setOf(AlarmState.ACKNOWLEDGED)) {
+        it.copy(state = "IN_PROGRESS")
+    }
+
     override suspend fun resolve(id: String, body: ResolveRequest): ApiEnvelope<AlarmDto> {
         if (ResolveResult.entries.none { it.name == body.result }) {
             return fail("INVALID_RESULT", "请选择有效的处置结果")

@@ -140,6 +140,9 @@ class FallJepaRepository {
     suspend fun acknowledge(id: String): Outcome<Alarm> =
         call { api.acknowledge(id) }.map { it.toModel() }
 
+    suspend fun inProgress(id: String): Outcome<Alarm> =
+        call { api.inProgress(id) }.map { it.toModel() }
+
     suspend fun resolve(id: String, result: ResolveResult, notes: String = ""): Outcome<Alarm> =
         call { api.resolve(id, ResolveRequest(result.name, notes)) }.map { it.toModel() }
 

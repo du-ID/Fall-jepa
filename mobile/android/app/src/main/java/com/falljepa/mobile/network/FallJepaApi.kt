@@ -53,6 +53,9 @@ interface FallJepaApi {
     @POST("api/v1/alarms/{id}/acknowledge")
     suspend fun acknowledge(@Path("id") id: String): ApiEnvelope<AlarmDto>
 
+    @POST("api/v1/alarms/{id}/in_progress")
+    suspend fun inProgress(@Path("id") id: String): ApiEnvelope<AlarmDto>
+
     @POST("api/v1/alarms/{id}/resolve")
     suspend fun resolve(@Path("id") id: String, @Body body: ResolveRequest): ApiEnvelope<AlarmDto>
 

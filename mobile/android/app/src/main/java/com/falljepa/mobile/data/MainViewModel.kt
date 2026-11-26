@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class AlarmAction { ASSIGN, ACKNOWLEDGE, RESOLVE }
+enum class AlarmAction { ASSIGN, ACKNOWLEDGE, IN_PROGRESS, RESOLVE }
 
 /** One immutable snapshot the screens render from. */
 data class UiState(
@@ -462,6 +462,7 @@ class MainViewModel(
 
     fun onMyWay(id: String) = mutate(id, AlarmAction.ASSIGN) { repo.assign(id) }
     fun acknowledge(id: String) = mutate(id, AlarmAction.ACKNOWLEDGE) { repo.acknowledge(id) }
+    fun startProgress(id: String) = mutate(id, AlarmAction.IN_PROGRESS) { repo.inProgress(id) }
     fun resolve(id: String, result: ResolveResult, notes: String = "") =
         mutate(id, AlarmAction.RESOLVE) { repo.resolve(id, result, notes) }
 

@@ -47,6 +47,7 @@ fun AlarmDetailScreen(
     onBack: () -> Unit,
     onAssign: () -> Unit,
     onAcknowledge: () -> Unit,
+    onStartProgress: () -> Unit,
     onOpenPlayback: () -> Unit,
     onResolve: (ResolveResult, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -290,25 +291,39 @@ fun AlarmDetailScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                if (alarm.state == AlarmState.NEW) {
-                    SecondaryButton(
-                        text = if (action == AlarmAction.ASSIGN) "正在认领…" else "我马上过去",
-                        enabled = !busy,
-                        onClick = onAssign,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                } else if (alarm.state == AlarmState.ASSIGNED || alarm.state == AlarmState.IN_PROGRESS) {
-                    SecondaryButton(
-                        text = if (action == AlarmAction.ACKNOWLEDGE) "正在确认…" else "确认收到告警",
-                        enabled = !busy,
-                        onClick = onAcknowledge,
-                    )
-                    Spacer(Modifier.height(8.dp))
+                when (alarm.state) {
+                    AlarmState.NEW -> {
+                        SecondaryButton(
+                            text = if (action == AlarmAction.ASSIGN) "正在认领…" else "我马上过去",
+                            enabled = !busy,
+                            onClick = onAssign,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    AlarmState.ASSIGNED -> {
+                        SecondaryButton(
+                            text = if (action == AlarmAction.ACKNOWLEDGE) "正在确认…" else "确认收到告警",
+                            enabled = !busy,
+                            onClick = onAcknowledge,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    AlarmState.ACKNOWLEDGED -> {
+                        SecondaryButton(
+                            text = if (action == AlarmAction.IN_PROGRESS) "正在开始…" else "开始处理",
+                            enabled = !busy,
+                            onClick = onStartProgress,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    else -> Unit
                 }
+                val canResolve = alarm.state == AlarmState.IN_PROGRESS
                 PrimaryButton(
                     text = if (action == AlarmAction.RESOLVE) "正在提交…"
+                        else if (!canResolve) "请先确认并开始处理"
                         else picked?.let { "提交：${it.label}" } ?: "请先选择处置结果",
-                    enabled = picked != null && !busy,
+                    enabled = canResolve && picked != null && !busy,
                     // The submit button takes the meaning of the choice: confirming a real
                     // fall must not look like a neutral "OK". Teal is for routine actions.
                     tint = when (picked) {

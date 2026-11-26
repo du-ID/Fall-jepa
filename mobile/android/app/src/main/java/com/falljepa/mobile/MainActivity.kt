@@ -300,6 +300,7 @@ private fun FallJepaApp(
                 onBack = { openAlarmId = null },
                 onAssign = { vm.onMyWay(openedAlarm.alarmId) },
                 onAcknowledge = { vm.acknowledge(openedAlarm.alarmId) },
+                onStartProgress = { vm.startProgress(openedAlarm.alarmId) },
                 onOpenPlayback = { openEventId = openedAlarm.eventId },
                 onResolve = { result, notes ->
                     vm.resolve(openedAlarm.alarmId, result, notes)
