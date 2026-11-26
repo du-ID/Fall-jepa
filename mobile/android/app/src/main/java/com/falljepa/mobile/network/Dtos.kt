@@ -199,6 +199,12 @@ data class FeedbackDto(
     @SerializedName("notes") val notes: String? = null,
 )
 
+/** 短期回放地址（POST /events/{id}/playback-url 返回 {url, expires_at}）。 */
+data class PlaybackDto(
+    @SerializedName("url") val url: String? = null,
+    @SerializedName("expires_at") val expiresAt: Long? = null,
+)
+
 /* ------------------------------------------------------------------ *
  *  Live session (Section 3.9)
  * ------------------------------------------------------------------ */

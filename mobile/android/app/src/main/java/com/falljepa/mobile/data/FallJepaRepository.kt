@@ -145,13 +145,23 @@ class FallJepaRepository {
     suspend fun events(): Outcome<List<FallEvent>> =
         call { api.events() }.map { page -> page.items.map { it.toModel() } }
 
-    suspend fun event(id: String): Outcome<FallEvent> =
-        call { api.event(id) }.map {
-            val event = it.toModel()
-            if (BuildConfig.OFFLINE_DEMO) event else {
-                val base = CloudClient.host.toHttpUrlOrNull()
-                event.copy(videoUrl = event.videoUrl?.let { url -> base?.resolve(url)?.toString() })
-            }
+    suspend fun event(id: String): Outcome<FallEvent> {
+        val loaded = call { api.event(id) }.map { it.toModel() }
+        if (loaded !is Outcome.Ok || BuildConfig.OFFLINE_DEMO) return loaded
+        val event = loaded.value
+        val base = CloudClient.host.toHttpUrlOrNull()
+        val direct = event.videoUrl?.let { url -> base?.resolve(url)?.toString() }
+        if (direct != null) return Outcome.Ok(event.copy(videoUrl = direct))
+        return when (val pl = playbackUrl(id)) {
+            is Outcome.Ok -> Outcome.Ok(event.copy(videoUrl = pl.value))
+            is Outcome.Err -> Outcome.Ok(event)
+        }
+    }
+
+    suspend fun playbackUrl(id: String): Outcome<String?> =
+        call { api.eventPlaybackUrl(id) }.map { dto ->
+            val base = CloudClient.host.toHttpUrlOrNull()
+            dto.url?.let { url -> base?.resolve(url)?.toString() ?: url }
         }
 
     // ---- alarm actions -------------------------------------------------

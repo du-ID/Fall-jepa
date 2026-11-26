@@ -66,6 +66,9 @@ interface FallJepaApi {
     @GET("api/v1/events/{id}")
     suspend fun event(@Path("id") id: String): ApiEnvelope<EventDto>
 
+    @POST("api/v1/events/{id}/playback-url")
+    suspend fun eventPlaybackUrl(@Path("id") id: String): ApiEnvelope<PlaybackDto>
+
     // ---- live video -----------------------------------------------------
     @POST("api/v1/live/session")
     suspend fun liveSession(@Query("device_id") deviceId: String): ApiEnvelope<LiveSessionDto>

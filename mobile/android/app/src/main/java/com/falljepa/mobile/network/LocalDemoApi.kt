@@ -138,6 +138,11 @@ internal object LocalDemoApi : FallJepaApi {
             ?: fail("NOT_FOUND", "没有这条演示录像")
     }
 
+    override suspend fun eventPlaybackUrl(id: String): ApiEnvelope<PlaybackDto> = synchronized(lock) {
+        readAlarms().firstOrNull { it.eventId == id }?.let { ok(PlaybackDto(url = eventFor(it).videoUrl)) }
+            ?: fail("NOT_FOUND", "没有这条演示录像")
+    }
+
     private fun eventFor(alarm: AlarmDto) = EventDto(
         eventId = checkNotNull(alarm.eventId), residentId = alarm.residentId, deviceId = alarm.deviceId,
         risk = alarm.risk, riskLevel = alarm.riskLevel, modelVersion = "演示",
