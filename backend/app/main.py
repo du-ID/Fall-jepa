@@ -24,6 +24,7 @@ from .routers import (
     auth,
     commands,
     devices,
+    enrollments,
     events,
     family,
     health,
@@ -122,6 +123,7 @@ app.include_router(organizations.room_router, prefix="/api/v1")
 app.include_router(stream.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(mock_push.router, prefix="/api/v1")
+app.include_router(enrollments.router, prefix="/api/v1")
 
 
 @app.get("/", include_in_schema=False)

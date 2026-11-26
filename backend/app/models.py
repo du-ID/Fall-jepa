@@ -719,3 +719,29 @@ class NotificationPreference(Base):
     quiet_start_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quiet_end_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+class Enrollment(Base):
+    """设备/移动端一次性接入码。
+
+    - code 仅存 SHA-256 摘要，明文只在签发时返回一次；
+    - 状态机 PENDING -> REDEEMED / REVOKED / EXPIRED；
+    - 兑换后 EDGE 关联 device_id，MOBILE 关联 user_id；
+    - organization_id 决定数据范围，机构管理员只能管理本组织。
+    """
+
+    __tablename__ = "enrollments"
+
+    enrollment_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    target: Mapped[str] = mapped_column(String(16))  # MOBILE / EDGE
+    name: Mapped[str] = mapped_column(String(128), default="")
+    role: Mapped[str | None] = mapped_column(String(32), nullable=True)  # MOBILE 授予角色
+    status: Mapped[str] = mapped_column(String(16), default="PENDING")
+    code_digest: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    expires_at: Mapped[int] = mapped_column(BigInteger)  # 毫秒
+    created_at: Mapped[int] = mapped_column(BigInteger)  # 毫秒
+    redeemed_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
