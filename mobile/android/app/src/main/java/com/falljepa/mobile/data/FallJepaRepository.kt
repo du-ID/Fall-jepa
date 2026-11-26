@@ -98,31 +98,31 @@ class FallJepaRepository {
     // Raw DTO reads, used only by the offline cache: the cache stores the wire shape so a
     // cached render and a live render go through exactly the same mapping code.
 
-    suspend fun residentDtos(): Outcome<List<ResidentDto>> = call { api.residents() }
+    suspend fun residentDtos(): Outcome<List<ResidentDto>> = call { api.residents() }.map { it.items }
 
-    suspend fun deviceDtos(): Outcome<List<DeviceDto>> = call { api.devices() }
+    suspend fun deviceDtos(): Outcome<List<DeviceDto>> = call { api.devices() }.map { it.items }
 
-    suspend fun alarmDtos(): Outcome<List<AlarmDto>> = call { api.alarms() }
+    suspend fun alarmDtos(): Outcome<List<AlarmDto>> = call { api.alarms() }.map { it.items }
 
-    suspend fun eventDtos(): Outcome<List<EventDto>> = call { api.events() }
+    suspend fun eventDtos(): Outcome<List<EventDto>> = call { api.events() }.map { it.items }
 
     suspend fun residents(): Outcome<List<Resident>> =
-        call { api.residents() }.map { list -> list.map { it.toModel() } }
+        call { api.residents() }.map { page -> page.items.map { it.toModel() } }
 
     suspend fun devices(): Outcome<List<Device>> =
-        call { api.devices() }.map { list -> list.map { it.toModel() } }
+        call { api.devices() }.map { page -> page.items.map { it.toModel() } }
 
     suspend fun device(id: String): Outcome<Device> =
         call { api.device(id) }.map { it.toModel() }
 
     suspend fun alarms(): Outcome<List<Alarm>> =
-        call { api.alarms() }.map { list -> list.map { it.toModel() } }
+        call { api.alarms() }.map { page -> page.items.map { it.toModel() } }
 
     suspend fun alarm(id: String): Outcome<Alarm> =
         call { api.alarm(id) }.map { it.toModel() }
 
     suspend fun events(): Outcome<List<FallEvent>> =
-        call { api.events() }.map { list -> list.map { it.toModel() } }
+        call { api.events() }.map { page -> page.items.map { it.toModel() } }
 
     suspend fun event(id: String): Outcome<FallEvent> =
         call { api.event(id) }.map {

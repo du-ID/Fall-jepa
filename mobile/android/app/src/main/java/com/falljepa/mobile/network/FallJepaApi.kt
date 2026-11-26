@@ -29,10 +29,10 @@ interface FallJepaApi {
 
     // ---- resident / device / status -------------------------------------
     @GET("api/v1/residents")
-    suspend fun residents(): ApiEnvelope<List<ResidentDto>>
+    suspend fun residents(): ApiEnvelope<PageDto<ResidentDto>>
 
     @GET("api/v1/devices")
-    suspend fun devices(): ApiEnvelope<List<DeviceDto>>
+    suspend fun devices(): ApiEnvelope<PageDto<DeviceDto>>
 
     @GET("api/v1/devices/{id}")
     suspend fun device(@Path("id") id: String): ApiEnvelope<DeviceDto>
@@ -42,7 +42,7 @@ interface FallJepaApi {
 
     // ---- alarms ---------------------------------------------------------
     @GET("api/v1/alarms")
-    suspend fun alarms(@Query("state") state: String? = null): ApiEnvelope<List<AlarmDto>>
+    suspend fun alarms(@Query("alarm_status") state: String? = null): ApiEnvelope<PageDto<AlarmDto>>
 
     @GET("api/v1/alarms/{id}")
     suspend fun alarm(@Path("id") id: String): ApiEnvelope<AlarmDto>
@@ -58,7 +58,7 @@ interface FallJepaApi {
 
     // ---- events ---------------------------------------------------------
     @GET("api/v1/events")
-    suspend fun events(): ApiEnvelope<List<EventDto>>
+    suspend fun events(): ApiEnvelope<PageDto<EventDto>>
 
     @GET("api/v1/events/{id}")
     suspend fun event(@Path("id") id: String): ApiEnvelope<EventDto>

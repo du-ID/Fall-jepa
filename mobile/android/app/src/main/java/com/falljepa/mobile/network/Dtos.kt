@@ -19,6 +19,14 @@ data class ApiError(
     @SerializedName("message") val message: String = "",
 )
 
+/** 后端列表统一分页包装：{items, total, page, page_size}。 */
+data class PageDto<T>(
+    @SerializedName("items") val items: List<T> = emptyList(),
+    @SerializedName("total") val total: Int = 0,
+    @SerializedName("page") val page: Int = 1,
+    @SerializedName("page_size") val pageSize: Int = 0,
+)
+
 /* ------------------------------------------------------------------ *
  *  Auth (Section 2.2)
  * ------------------------------------------------------------------ */
@@ -39,7 +47,7 @@ data class RefreshRequest(@SerializedName("refresh_token") val refreshToken: Str
 data class UserDto(
     @SerializedName("user_id") val userId: String,
     @SerializedName("role") val role: String,
-    @SerializedName("nickname") val nickname: String? = null,
+    @SerializedName("display_name") val nickname: String? = null,
     @SerializedName("resident_id") val residentId: String? = null,
 ) {
     fun toModel() = SessionUser(userId, role, nickname, residentId)
@@ -51,35 +59,44 @@ data class UserDto(
 data class ResidentDto(
     @SerializedName("resident_id") val residentId: String,
     @SerializedName("name") val name: String,
-    @SerializedName("age") val age: Int? = null,
-    @SerializedName("room") val room: String? = null,
+    @SerializedName("birth_year") val birthYear: Int? = null,
+    @SerializedName("room_id") val roomId: String? = null,
     @SerializedName("care_level") val careLevel: String? = null,
-    @SerializedName("device_id") val deviceId: String? = null,
 ) {
-    fun toModel() = Resident(residentId, name, age, room, careLevel, deviceId)
+    fun toModel() = Resident(
+        residentId = residentId,
+        name = name,
+        age = birthYear?.let { java.time.Year.now().value - it },
+        room = roomId,
+        careLevel = careLevel,
+        deviceId = null,
+    )
 }
 
 data class DeviceDto(
     @SerializedName("device_id") val deviceId: String,
     @SerializedName("name") val name: String,
-    @SerializedName("status") val status: String = "OFFLINE",
-    @SerializedName("camera_id") val cameraId: String? = null,
-    @SerializedName("last_seen") val lastSeen: Long? = null,
-    @SerializedName("telemetry") val telemetry: TelemetryDto? = null,
-    @SerializedName("model") val model: String? = null,
+    @SerializedName("device_status") val status: String = "OFFLINE",
+    @SerializedName("model_version") val modelVersion: String? = null,
+    @SerializedName("risk") val risk: Double? = null,
+    @SerializedName("risk_level") val riskLevel: String? = null,
+    @SerializedName("fps") val fps: Double? = null,
+    @SerializedName("cpu_percent") val cpu: Double? = null,
+    @SerializedName("gpu_percent") val gpu: Double? = null,
+    @SerializedName("memory_percent") val memory: Double? = null,
 ) {
     fun toModel() = Device(
         deviceId = deviceId,
         name = name,
         status = status,
-        modelVersion = telemetry?.modelVersion,
-        risk = telemetry?.risk,
-        riskLevel = RiskLevel.from(telemetry?.riskLevel),
-        fps = telemetry?.fps,
-        cpu = telemetry?.cpu,
-        gpu = telemetry?.gpu,
-        memory = telemetry?.memory,
-        cameraStatus = telemetry?.cameraStatus,
+        modelVersion = modelVersion,
+        risk = risk,
+        riskLevel = RiskLevel.from(riskLevel),
+        fps = fps?.toInt(),
+        cpu = cpu?.toInt(),
+        gpu = gpu?.toInt(),
+        memory = memory?.toInt(),
+        cameraStatus = null,
     )
 }
 
@@ -117,14 +134,14 @@ data class AlarmDto(
     @SerializedName("event_id") val eventId: String? = null,
     @SerializedName("resident_id") val residentId: String? = null,
     @SerializedName("device_id") val deviceId: String? = null,
-    @SerializedName("state") val state: String = "NEW",
+    @SerializedName("alarm_status") val state: String = "NEW",
     @SerializedName("risk") val risk: Double = 0.0,
     @SerializedName("risk_level") val riskLevel: String? = null,
     @SerializedName("result") val result: String? = null,
-    @SerializedName("handler_name") val handlerName: String? = null,
+    @SerializedName("assignee_user_id") val handlerName: String? = null,
     @SerializedName("notes") val notes: String? = null,
     @SerializedName("created_at") val createdAt: Long = 0L,
-    @SerializedName("updated_at") val updatedAt: Long = 0L,
+    @SerializedName("updated_at") val updatedAt: Long? = null,
 ) {
     fun toModel() = Alarm(
         alarmId = alarmId,
@@ -138,7 +155,7 @@ data class AlarmDto(
         handlerName = handlerName,
         notes = notes,
         createdAt = createdAt,
-        updatedAt = updatedAt,
+        updatedAt = updatedAt ?: createdAt,
     )
 }
 
