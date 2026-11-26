@@ -34,7 +34,8 @@ def active(record):
 
 def task_status(record):
     value = record.get("status") or record.get("result")
-    return {"PENDING": "已受理", "SUCCEEDED": "成功", "FAILED": "失败"}.get(value, value)
+    return {"PENDING": "已受理", "SUCCESS": "成功", "SUCCEEDED": "成功", "FAILED": "失败",
+            "TIMEOUT": "超时", "ROLLED_BACK": "已回滚"}.get(value, value)
 
 
 class Pages:
@@ -573,25 +574,30 @@ class Pages:
                 return not search or any(search in str(person.get(field) or "").casefold() for field in fields)
 
             self.render_rows("residents", [
-                (p["resident_id"], (p.get("name"), p.get("room_name"), p["resident_id"]))
-                for p in residents if matches(p, ("name", "room_name", "resident_id"))
+                (p["resident_id"], (p.get("name"), p.get("room_name") or p.get("room_id"), p["resident_id"]))
+                for p in residents if matches(p, ("name", "room_name", "room_id", "resident_id"))
             ], total=len(residents))
             self.render_rows("users", [
                 (p["user_id"], (p.get("display_name") or p.get("username"), ROLE.get(p.get("role"), p.get("role")), p["user_id"]))
                 for p in users if (not role or p.get("role") == role) and matches(p, ("display_name", "username", "user_id"))
             ], total=len(users))
         elif key == "models":
+            lifecycle_label = {"PRODUCTION": "生产", "CANARY": "灰度", "CANDIDATE": "候选",
+                               "DEPRECATED": "弃用", "VALIDATED": "已验证", "ARCHIVED": "归档"}
             self.render_rows("models", [
-                (m["model_id"], (m.get("name"), m.get("model_version"),
-                                 {"PRODUCTION": "生产", "CANDIDATE": "候选", "ARCHIVED": "归档"}.get(m.get("stage"), m.get("stage")),
-                                 m.get("dataset_version"), m.get("deployed_devices")))
+                (m["model_id"], (m.get("model_version"), m.get("model_version"),
+                                 lifecycle_label.get(m.get("lifecycle"), m.get("lifecycle")),
+                                 m.get("dataset_version"), m.get("lifecycle")))
                 for m in state.get("models", [])
             ])
             self.update_model_actions()
             self.render_rows("deployments", [
                 (m.get("deployment_id", m.get("command_id")), (
                     m.get("deployment_id", m.get("command_id")), m.get("model_id") or m.get("model_version"),
-                    ", ".join(m.get("device_ids") or []) or m.get("device_id"), task_status(m)))
+                    (f"{m.get('succeeded_device_count', 0)}/{m.get('target_device_count', 0)}"
+                     if m.get("target_device_count") is not None
+                     else ", ".join(m.get("device_ids") or []) or m.get("device_id")),
+                    task_status(m)))
                 for m in state.get("deployments", [])
             ])
         elif key == "analytics":

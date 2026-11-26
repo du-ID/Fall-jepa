@@ -404,6 +404,8 @@ class CloudClient:
                 record["status"] = record["alarm_status"]
             if "assignee_user_id" in record:
                 record["handler_user_id"] = record["assignee_user_id"]
+            if isinstance(record.get("actions"), list) and "timeline" not in record:
+                record["timeline"] = record["actions"]
             if "updated_at" not in record:
                 timestamps = [record.get(field) for field in ("created_at", "acknowledged_at",
                               "resolved_at", "escalated_at")]
@@ -670,7 +672,7 @@ class CloudClient:
             return self.config.ws_url
         parts = urlsplit(self.config.ws_url)
         query = dict(parse_qsl(parts.query, keep_blank_values=True))
-        query.setdefault("types", "ALARM_CREATED,ALARM_UPDATED,ALARM_ESCALATED")
+        query.setdefault("types", "ALARM_CREATED,ALARM_UPDATED,ALARM_ESCALATED,COMMAND_CREATED,COMMAND_UPDATED,DEPLOYMENT_UPDATED")
         query["token"] = token
         return parts._replace(query=urlencode(query)).geturl()
 
@@ -901,7 +903,7 @@ class PcController:
             if incoming_version < previous_version:
                 return
         if resource in ("commands", "deployments"):
-            if record.get("status") == "PENDING" and previous.get("status") in ("SUCCEEDED", "FAILED"):
+            if record.get("status") == "PENDING" and previous.get("status") in ("SUCCESS", "SUCCEEDED", "FAILED"):
                 return
         merged = {**previous, **record}
         if merged != previous:
