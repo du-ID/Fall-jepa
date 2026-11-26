@@ -295,9 +295,14 @@ class CloudBridge:
 
 def _https_url(url: str) -> str:
     parts = urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.fragment:
-        raise ValueError("A valid HTTPS URL without embedded credentials is required")
-    return url
+    if not parts.hostname or parts.username or parts.password or parts.fragment:
+        raise ValueError("A valid URL without embedded credentials is required")
+    if parts.scheme == "https":
+        return url
+    # 本地/同机存储联调允许回环地址使用 http；其余必须 https
+    if parts.scheme == "http" and parts.hostname in {"127.0.0.1", "localhost", "::1"}:
+        return url
+    raise ValueError("A valid HTTPS URL (or loopback http) is required")
 
 
 class _NoRedirect(HTTPRedirectHandler):
