@@ -24,5 +24,20 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # 演示用 MQTT Broker（Edge 上行接入）。生产环境应改用 IoTDA 或启用认证/TLS。
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: falljepa-mqtt
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   falljepa-data: {}
