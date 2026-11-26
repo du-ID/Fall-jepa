@@ -66,6 +66,9 @@ internal object LocalDemoApi : FallJepaApi {
         if (body.username == "family" && body.password == "demo1234") ok(session)
         else fail("DEMO_ACCOUNT_REQUIRED", "请使用页面上的演示账号")
 
+    override suspend fun registerByInvite(body: RegisterByInviteRequest): ApiEnvelope<LoginData> =
+        fail("LOCAL_DEMO", "体验版不支持邀请码注册")
+
     override suspend fun refresh(body: RefreshRequest): ApiEnvelope<LoginData> = ok(session)
 
     override suspend fun logout(): retrofit2.Response<Unit> = retrofit2.Response.success(Unit)

@@ -12,6 +12,9 @@ interface FallJepaApi {
     @POST("api/v1/auth/login")
     suspend fun login(@Body body: LoginRequest): ApiEnvelope<LoginData>
 
+    @POST("api/v1/auth/register-by-invite")
+    suspend fun registerByInvite(@Body body: RegisterByInviteRequest): ApiEnvelope<LoginData>
+
     @POST("api/v1/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): ApiEnvelope<LoginData>
 

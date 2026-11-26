@@ -100,6 +100,20 @@ class FallJepaRepository {
             }
         }
 
+    suspend fun registerByInvite(
+        code: String, username: String, password: String, displayName: String? = null,
+    ): Outcome<SessionUser> =
+        call { api.registerByInvite(RegisterByInviteRequest(code, username, password, displayName)) }.let { r ->
+            when (r) {
+                is Outcome.Ok -> {
+                    val user = r.value.user.toModel()
+                    TokenStore.save(r.value.accessToken, r.value.refreshToken, user)
+                    Outcome.Ok(user)
+                }
+                is Outcome.Err -> r
+            }
+        }
+
     // ---- reads ---------------------------------------------------------
     // 后端无 GET /status：由设备列表组合出实时状态（取第一台设备）。
     suspend fun status(): Outcome<LiveStatus> =

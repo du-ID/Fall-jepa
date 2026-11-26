@@ -59,15 +59,25 @@ fun LoginScreen(
     signingIn: Boolean,
     error: String?,
     onSignIn: (String, String) -> Unit,
+    onRegisterByInvite: (code: String, username: String, password: String, displayName: String) -> Unit,
     onOpenDemo: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var inviteMode by rememberSaveable { mutableStateOf(false) }
+    var inviteCode by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
 
-    val ready = !signingIn && username.isNotBlank() && password.isNotBlank()
-    val submit: () -> Unit = { if (ready) onSignIn(username, password) }
+    val ready = !signingIn && username.isNotBlank() && password.isNotBlank() &&
+        (!inviteMode || inviteCode.isNotBlank())
+    val submit: () -> Unit = {
+        if (ready) {
+            if (inviteMode) onRegisterByInvite(inviteCode, username, password, displayName)
+            else onSignIn(username, password)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -86,6 +96,15 @@ fun LoginScreen(
             Modifier.fillMaxWidth().background(FjColors.surface, RoundedCornerShape(FjShape.lg))
                 .border(1.dp, FjColors.hairlineSoft, RoundedCornerShape(FjShape.lg)).padding(16.dp),
         ) {
+        if (inviteMode) {
+            LoginField(
+                value = inviteCode,
+                onValueChange = { inviteCode = it },
+                label = "邀请码",
+                imeAction = ImeAction.Next,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         LoginField(
             value = username,
             onValueChange = { username = it },
@@ -100,9 +119,19 @@ fun LoginScreen(
             isPassword = true,
             showPassword = showPassword,
             togglePassword = { showPassword = !showPassword },
-            imeAction = ImeAction.Done,
+            imeAction = if (inviteMode) ImeAction.Next else ImeAction.Done,
             onDone = submit,
         )
+        if (inviteMode) {
+            Spacer(Modifier.height(12.dp))
+            LoginField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                label = "昵称（选填）",
+                imeAction = ImeAction.Done,
+                onDone = submit,
+            )
+        }
 
         // Error sits directly under the fields it refers to, not in a banner at the top.
         if (error != null) {
@@ -133,7 +162,7 @@ fun LoginScreen(
                 )
             } else {
                 Text(
-                    text = "登录",
+                    text = if (inviteMode) "注册并登录" else "登录",
                     color = if (ready) FjColors.accentInk else FjColors.textTertiary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -141,6 +170,12 @@ fun LoginScreen(
             }
         }
         }
+
+        TextButton(
+            onClick = { inviteMode = !inviteMode },
+            enabled = !signingIn,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (inviteMode) "返回账号密码登录" else "我有邀请码，去注册") }
 
         Spacer(Modifier.height(12.dp))
         if (onOpenDemo != null) {

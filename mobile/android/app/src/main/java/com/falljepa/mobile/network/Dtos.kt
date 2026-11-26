@@ -35,6 +35,13 @@ data class LoginRequest(
     @SerializedName("password") val password: String,
 )
 
+data class RegisterByInviteRequest(
+    @SerializedName("code") val code: String,
+    @SerializedName("username") val username: String,
+    @SerializedName("password") val password: String,
+    @SerializedName("display_name") val displayName: String? = null,
+)
+
 data class LoginData(
     @SerializedName("access_token") val accessToken: String,
     @SerializedName("refresh_token") val refreshToken: String,

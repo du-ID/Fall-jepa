@@ -284,6 +284,7 @@ private fun FallJepaApp(
                 signingIn = state.signingIn,
                 error = state.loginError,
                 onSignIn = vm::signIn,
+                onRegisterByInvite = vm::registerByInvite,
                 onOpenDemo = if (bundledDemoVideo != null) ({ showDemoVideo = true }) else null,
             )
 

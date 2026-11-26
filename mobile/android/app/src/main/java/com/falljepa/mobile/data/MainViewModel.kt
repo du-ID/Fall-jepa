@@ -149,6 +149,26 @@ class MainViewModel(
         }
     }
 
+    /** 家属凭邀请码自助注册并登录（M14）。 */
+    fun registerByInvite(code: String, username: String, password: String, displayName: String = "") {
+        if (_state.value.signingIn || signOutJob?.isActive == true) return
+        if (code.isBlank() || username.isBlank() || password.isBlank()) {
+            _state.update { it.copy(loginError = "请填写邀请码、账号和密码") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(signingIn = true, loginError = null) }
+            val reg = repo.registerByInvite(code.trim(), username.trim(), password, displayName.trim().ifBlank { null })
+            when (reg) {
+                is Outcome.Err -> _state.update { it.copy(signingIn = false, loginError = reg.message) }
+                is Outcome.Ok -> {
+                    _state.update { it.copy(user = reg.value, signingIn = false, signedOut = false, loginError = null) }
+                    afterLogin()
+                }
+            }
+        }
+    }
+
     /** Drop the session and return to the login form. */
     fun signOut(beforeLogout: suspend () -> Unit = {}) {
         if (signOutJob?.isActive == true) return
