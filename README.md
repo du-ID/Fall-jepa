@@ -1,11 +1,13 @@
 # Fall-JEPA
 
-面向养老 / 康养场景的**跌倒风险监测与告警处置平台**。Edge 端负责视频推理与实时画面，云端负责事件落库、告警处置、家属通知、设备与模型运维。
+面向养老 / 康养场景的**跌倒风险监测与告警处置平台**，由**四端一云**组成：Edge 边缘推理端（Windows 桌面）、PC 值班台（Windows 桌面）、移动端 App（Android）、云端服务。
 
-- 后端：Python 3.12 + FastAPI + SQLAlchemy + Alembic
-- 前端：浏览器单页控制台（原生 JS，无构建步骤）
-- Edge：可替换的边缘代理 + 内置模拟器（用于联调与演示）
-- 部署：Docker Compose（backend + Nginx，可选 certbot）
+- 云端后端：Python 3.12 + FastAPI + SQLAlchemy + Alembic
+- 云端控制台：浏览器单页（原生 JS，无构建步骤）
+- Edge 端：PySide6 桌面 + ONNX 推理（`edge/`）；另有命令行模拟器 `simulator/` 用于云上联调
+- PC 值班台：PySide6 桌面（`pc_manager/`），支持 Edge 中继 / Cloud / 演示三种连接
+- 移动端：Android（Kotlin + Jetpack Compose，`mobile/`）
+- 部署：Docker Compose（backend + Nginx，可选 certbot）；桌面端与安卓端各自打包
 
 ---
 
@@ -26,16 +28,22 @@
 ## 架构
 
 ```
-PC 浏览器 ──HTTPS──┐
-                   ├─► Nginx ──► FastAPI ──► 数据库（SQLite / PostgreSQL）
-移动端 App ─HTTPS──┘             │
-                                ├─ REST /api/v1/*        （用户 JWT）
-                                ├─ WS   /api/v1/ws/stream（实时告警）
-                                ├─ 静态 / , /static/*
-                                └─ 视频 /edge/* ──► Edge（MJPEG，同域反代）
+                 ┌────────── 四端 ──────────┐
+ PC 浏览器(控制台) │  PC 值班台   移动端 App     Edge 边缘端
+                 │  (Windows)  (Android)     (Windows/ONNX)
+                 └────┬──────────┬──────────────┬────┘
+                      │ HTTPS    │ HTTPS        │ MQTT / REST 摄入
+                      ▼          ▼              ▼
+                 ┌──────────────── Nginx :8443 ─────────────────┐
+                 │              FastAPI（uvicorn 1 worker）        │
+                 │  REST / WS / 静态 ──► RDS PostgreSQL           │
+                 │                   ──► DCS Redis（广播 + 锁）     │
+                 │                   ──► OBS（录像）/ SMN（告警兜底） │
+                 │  /edge/* ──► Edge 供流（MJPEG，同域反代）        │
+                 └─────────────────────────────────────────────────┘
 
-Edge ──MQTT / REST 摄入──► FastAPI（设备令牌鉴权）
-Edge ──MJPEG 直连────────► PC / App（视频不过云）
+ PC 值班台 ⇄ Edge：本机中继（HTTP :8766），无云直连联调用
+ 实时画面/事件录像：Edge →（中继或云）→ PC / App；视频不落云端存储
 ```
 
 ### 三类身份与鉴权
@@ -49,15 +57,32 @@ Edge ──MJPEG 直连────────► PC / App（视频不过云）
 ## 目录结构
 
 ```
-backend/            FastAPI 服务、迁移、测试、控制台静态资源
+backend/            FastAPI 云服务、迁移、测试、控制台静态资源
 common/             共享契约（OpenAPI、enums、Python SDK）
-simulator/          Edge 模拟器与实时视频服务
-deploy/             Nginx 模板、证书脚本、联调校验脚本
+edge/               Edge 边缘端（PySide6 + ONNX，含 design.md / tests）
+pc_manager/         PC 值班台（PySide6，含 installer.iss / mock_cloud）
+mobile/             移动端 Android 源码（Kotlin + Compose，含 docs/、mockcloud/）
+simulator/          命令行 Edge 模拟器（云上联调/演示用）
+deploy/             Nginx 模板、证书脚本、cloud-up/down、联调校验脚本
 scripts/            CI 与辅助脚本
-To_PC/              控制台接口文档
+To_PC/              控制台 / PC 接口文档
 To_Mobile/          移动端接口文档
-docs/               设计与演示物料（截图待补）
+DEPLOY.md           云服务器部署手册
+DEPLOY-CHECKLIST.md 部署与验收清单（含各云服务验收命令）
 ```
+
+## 各端运行方式
+
+| 端 | 位置 | 启动 |
+|---|---|---|
+| 云端（backend + nginx） | `backend/` | 见下方「快速开始」与 `DEPLOY.md` |
+| Edge 边缘端 | `edge/` | Windows：`python -m edge`（依赖 `edge/requirements.txt`），或 `build.ps1` 打包 EXE |
+| PC 值班台 | `pc_manager/` | Windows：`python -m pc_manager`（依赖 `pc_manager/requirements.txt`），或 `build-installer.ps1` |
+| 移动端 App | `mobile/android/` | Android Studio 打开 Gradle 工程，或 `./gradlew assembleDebug` |
+| 命令行 Edge 模拟器 | `simulator/` | `python simulator/simulator.py --keep-alive --host <cloud-host> --port 8000` |
+
+> Windows 桌面端需 Python 3.10+ 与各自 requirements；打包产物在各自 `dist/`（已 gitignore，不入库）。
+> 四端与云端的接口约定见 `To_PC/`、`To_Mobile/`，联调与验收见 `DEPLOY-CHECKLIST.md`。
 
 ## 快速开始（本机 Docker）
 
