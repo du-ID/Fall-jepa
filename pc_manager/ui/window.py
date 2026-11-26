@@ -650,6 +650,24 @@ class Window(QFrame):
             payload = resolution(self)
             if payload is None:
                 return
+        elif operation == "defer":
+            reason_field = QLineEdit()
+            reason_field.setPlaceholderText("例如：正在赶往现场，稍后处理")
+
+            def validate_reason():
+                if reason_field.text().strip():
+                    return None
+                return reason_field, "请填写延后原因。"
+
+            if not form_dialog(
+                self, "延后处理", [("延后原因", reason_field)],
+                submit="确认延后", validate=validate_reason,
+                hint="延后期间暂停自动升级，默认 30 分钟后恢复判定。",
+            ):
+                return
+            payload = {"reason": reason_field.text().strip()}
+        elif operation == "resume":
+            payload = {}
         self.run(
             lambda: controller.alarm_action(alarm["alarm_id"], operation, **payload),
             lambda _: self.inform(f"{self.service_name}已确认告警更新。"),

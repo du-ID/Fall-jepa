@@ -457,9 +457,14 @@ class CloudClient:
             if operation == "assign":
                 assignee = fields.get("handler_user_id")
                 fields = {"assignee_user_id": assignee} if assignee else {}
-            elif operation not in ("acknowledge", "in_progress", "resolve"):
+            elif operation == "defer":
+                body = {"reason": fields.get("reason", "")}
+                if fields.get("deferred_until") is not None:
+                    body["deferred_until"] = fields["deferred_until"]
+                fields = body
+            elif operation not in ("acknowledge", "in_progress", "resolve", "resume"):
                 raise ValueError("未知的告警操作")
-            body = fields if operation in ("assign", "resolve") else None
+            body = fields if operation in ("assign", "resolve", "defer") else None
             data = self._request("POST", f"{self._entity_path('alarms', alarm_id)}/{operation}", body)
             if not data.get("alarm_id"):
                 return self.alarm(alarm_id)

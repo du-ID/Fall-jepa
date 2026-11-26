@@ -927,11 +927,12 @@ class Pages:
                 "IN_PROGRESS": (("关闭告警", "resolve"),),
             }
             if self.window.controller.cloud.config.cloud_stream:
+                defer_item = ("恢复", "resume") if alarm.get("deferred_until") else ("延后", "defer")
                 options = {
-                    "NEW": (("分派", "assign"),),
-                    "ASSIGNED": (("确认", "acknowledge"),),
-                    "ACKNOWLEDGED": (("赶往现场", "on_my_way"),),
-                    "IN_PROGRESS": (("关闭告警", "resolve"),),
+                    "NEW": (("分派", "assign"), defer_item),
+                    "ASSIGNED": (("确认", "acknowledge"), defer_item),
+                    "ACKNOWLEDGED": (("赶往现场", "on_my_way"), defer_item),
+                    "IN_PROGRESS": (("关闭告警", "resolve"), defer_item),
                 }
             for title, operation in options.get(status, ()):
                 box.addWidget(button(title, lambda _, action=operation: self.window.alarm_action(action)))
