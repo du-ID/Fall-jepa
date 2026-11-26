@@ -29,6 +29,19 @@ servers:
       iotda_host:
         default: 'iotda.example.com:8883'
 
+  cloudWs:
+    host: '{cloud_host}'
+    protocol: wss
+    description: |
+      Cloud 面向 PC / Mobile 的实时推送 WebSocket（与 Edge-Cloud 的 MQTT 通道并存）。
+      浏览器 WS 无法设置请求头，Access Token 走查询参数 token；可选 types 为逗号分隔的
+      消息类型白名单。服务端按角色 + 组织 + 家属绑定住户范围过滤，避免推送成为越权通道。
+    security:
+      - $ref: '#/components/securitySchemes/bearerToken'
+    variables:
+      cloud_host:
+        default: 'api.example.com'
+
 channels:
   heartbeat:
     address: 'falljepa/v1/device/{device_id}/heartbeat'
@@ -132,6 +145,17 @@ channels:
       updateResult:
         $ref: '#/components/messages/UpdateResult'
 
+  clientStream:
+    address: '/api/v1/ws/stream'
+    description: |
+      PC / Mobile 订阅的实时推送通道（Cloud 为生产者）。建连查询参数：
+      - token：Access JWT（必填）；
+      - types：可选，逗号分隔的消息类型白名单，缺省订阅全部。
+      服务端按消息 type 过滤，客户端只收本组织 / 已绑定住户的数据。
+    messages:
+      clientPush:
+        $ref: '#/components/messages/ClientPush'
+
 operations:
   receiveHeartbeat:
     action: receive
@@ -187,6 +211,12 @@ operations:
       $ref: '#/channels/ota'
     messages:
       - $ref: '#/channels/ota/messages/modelUpdate'
+  sendClientStream:
+    action: send
+    channel:
+      $ref: '#/channels/clientStream'
+    messages:
+      - $ref: '#/channels/clientStream/messages/clientPush'
 
 components:
   parameters:
@@ -199,6 +229,11 @@ components:
     deviceCredential:
       type: X509
       description: 设备证书或密钥，按 IoTDA 选定方案管理；禁止使用云账号 AK/SK
+    bearerToken:
+      type: apiKey
+      in: query
+      name: token
+      description: PC / Mobile 的 Access JWT，作为查询参数传入（浏览器 WS 无法设置请求头）
 
   messages:
     Heartbeat:
@@ -302,3 +337,30 @@ components:
         mqtt:
           qos: 1
           retained: false
+    ClientPush:
+      name: CLIENT_PUSH
+      title: 客户端实时推送
+      description: |
+        统一信封 {type, data}。data 至少含 organization_id；家属推送按 resident_id 过滤。
+        ALARM_UPDATED 时附带 action 表示具体处置动作；取值以后端 events_bus 发布为准。
+      payload:
+        type: object
+        required: [type, data]
+        additionalProperties: true
+        properties:
+          type:
+            type: string
+            enum:
+              - ALARM_CREATED
+              - ALARM_UPDATED
+              - ALARM_ESCALATED
+              - COMMAND_CREATED
+              - COMMAND_UPDATED
+              - DEPLOYMENT_UPDATED
+              - APP_RELEASE_UPDATED
+          action:
+            type: string
+            description: ALARM_UPDATED 时的处置动作（ASSIGNED/ACKNOWLEDGED/IN_PROGRESS/RESOLVED/DEFERRED/RESUMED 等）
+          data:
+            type: object
+            additionalProperties: true

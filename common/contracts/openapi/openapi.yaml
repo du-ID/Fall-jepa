@@ -1128,6 +1128,110 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /devices/{device_id}/commands/pending:
+    get:
+      tags: [devices]
+      summary: 模拟设备通道：拉取待执行命令
+      description: |
+        设备令牌认证（`X-Device-Token`）。本地无 MQTT 下行通道，Edge 轮询此端点
+        获取 PENDING 命令并置 SENT；已过期命令置 TIMEOUT 且不返回。
+      security: []
+      parameters:
+        - name: device_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 待执行命令（无任务时 items 为空）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CommandTask'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /ingest/device/{device_id}/messages:
+    post:
+      tags: [devices]
+      summary: 设备消息摄入（本地联调 REST 兜底）
+      description: |
+        设备令牌认证（`X-Device-Token`）。生产环境 Edge 经 MQTT/IoTDA 接入；
+        本端点用于本地联调与 Edge Simulator，等价于 asyncapi 的 MQTT 消息摄入。
+        消息信封 device_id 必须与路径一致，否则返回 403 DEVICE_IDENTITY_MISMATCH。
+      security: []
+      parameters:
+        - name: device_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              required: [device_id, message_type]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+                message_type:
+                  type: string
+                  description: 见 asyncapi（HEARTBEAT/DEVICE_STATUS/TELEMETRY/RISK_UPDATE/EVENT_CREATED 等）
+      responses:
+        '202':
+          description: 已受理
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [accepted, message_type]
+                        properties:
+                          accepted:
+                            type: boolean
+                          message_type:
+                            type: string
+                          result:
+                            type: object
+                            additionalProperties: true
+        '400':
+          description: 不支持的消息类型
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 设备身份不匹配
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 消息校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /events:
     get:
       tags: [events]
@@ -1452,6 +1556,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /alarms/{alarm_id}/defer:
+    post:
+      tags: [alarms]
+      summary: 延后处理（暂停升级）
+      description: |
+        暂时无法处置时延后，不改状态机，在 deferred_until 到期前暂停自动升级。
+        deferred_until 为 UTC 毫秒；不传默认 30 分钟后；必须晚于当前时间。
+      parameters:
+        - $ref: '#/components/parameters/AlarmId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeferAlarmRequest'
+      responses:
+        '200':
+          description: 已延后
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alarm'
+        '422':
+          description: 延后时间必须晚于当前时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /alarms/{alarm_id}/resume:
+    post:
+      tags: [alarms]
+      summary: 恢复升级判定（取消延后）
+      description: 清除 deferred_until / defer_reason，恢复正常升级判定。
+      parameters:
+        - $ref: '#/components/parameters/AlarmId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: 已恢复
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alarm'
         '409':
           $ref: '#/components/responses/Conflict'
 
@@ -3841,6 +3995,19 @@ components:
         notes:
           type: string
           maxLength: 1024
+
+    DeferAlarmRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 256
+        deferred_until:
+          type: [integer, "null"]
+          description: UTC 毫秒；不传默认 30 分钟后；必须晚于当前时间
 
     TimelineEntry:
       type: object
