@@ -388,6 +388,7 @@ class EdgeSimulator:
         seed: int | None,
         versions: dict | None = None,
         *,
+        device_token: str | None = None,
         incident_ticks: int = 3,
         recovery_ticks: int = 4,
         anomaly_rate: float = 0.05,
@@ -402,7 +403,8 @@ class EdgeSimulator:
         self.interval = interval
         self.rooms = rooms
         self.rng = random.Random(seed)
-        self.client = httpx.Client(timeout=10.0)
+        self.headers = {"X-Device-Token": device_token} if device_token else {}
+        self.client = httpx.Client(timeout=10.0, headers=self.headers)
         # 设备当前运行版本，OTA 成功后由 ModelUpdatePoller 更新，心跳/遥测/风险据此上报
         self.versions = versions if versions is not None else {}
         self.command_fail_rate = command_fail_rate
@@ -432,7 +434,7 @@ class EdgeSimulator:
 
     def send(self, device_id: str, payload: dict) -> None:
         url = f"{self.base_url}/api/v1/ingest/device/{device_id}/messages"
-        resp = self.client.post(url, json=payload)
+        resp = self.client.post(url, json=payload, headers=self.headers)
         resp.raise_for_status()
 
     def _device_ids(self, room: dict) -> dict:
@@ -892,6 +894,7 @@ def main() -> int:
         command_delay=args.command_delay,
         pc_every=args.pc_every,
         mobile_every=args.mobile_every,
+        device_token=args.device_token,
     )
 
     # 在线设备各起一个守护线程，模拟设备侧轮询并 ack 实时预览会话 / 拉取 OTA 任务
