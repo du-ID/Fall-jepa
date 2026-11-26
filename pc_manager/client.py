@@ -177,7 +177,11 @@ class CloudClient:
         self._refresh_token = ""
         self._expires_at = 0.0
         self._user = {}
-        self._tls = ssl.create_default_context()
+        # 调试：设 FALLJEPA_PC_INSECURE_TLS=1 可跳过自签证书校验（仅联调用，勿用于发布）
+        if os.getenv("FALLJEPA_PC_INSECURE_TLS") == "1":
+            self._tls = ssl._create_unverified_context()
+        else:
+            self._tls = ssl.create_default_context()
         self._opener = build_opener(_NoRedirect, HTTPSHandler(context=self._tls))
 
     @property
