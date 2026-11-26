@@ -165,6 +165,8 @@ queue_depth, runtime_at(ms), last_seen_at(ISO8601 字符串), risk, risk_level
 
 状态机：`NEW → ASSIGNED → ACKNOWLEDGED → IN_PROGRESS → RESOLVED`
 
+> **升级兜底（服务端行为，客户端无需处理）**：告警超时未确认触发升级时，后端除站内通知与 App 推送外，还会经华为云 **SMN** 向订阅的值班手机/邮箱发送短信/邮件，用于设备离线或 App 未安装等场景的兜底。
+
 | 方法 | 路径 | 状态流转 | 请求体 |
 |---|---|---|---|
 | GET | `/alarms` | — | 查询：`page`, `page_size`, `organization_id`, `alarm_status`, `risk_level`, `device_id`, `from`, `to` |
@@ -454,5 +456,5 @@ ws(s)://<server-host>:8443/api/v1/ws/stream?token=<access_token>&types=ALARM_CRE
 |---|---|---|
 | CORS | 未启用 | 与后端同源部署，或经 Nginx 反代 |
 | 证书 | 自签 | 首次访问手动信任；自动化测试用 `-k` |
-| `/edge/*` 实时视频 | 服务器上暂无 Edge 服务，会 502 | 在 Edge 未就绪时对预览做降级提示 |
+| `/edge/*` 实时视频 | 已部署 Edge（模拟器供流），设备在线且会话 `ACTIVE` 后可出画面（MJPEG） | 按"申请 → 轮询 ACTIVE → 播 `preview_url`"；仍建议对离线/超时做降级提示 |
 | 推送 | `PUSH_PROVIDER=mock` | PC 控制台不走推送，无影响 |

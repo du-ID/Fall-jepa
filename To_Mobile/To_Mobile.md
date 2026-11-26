@@ -208,6 +208,8 @@ delivery_status, read, attempts, error, read_at, clicked_at, sent_at, delivered_
 
 ⚠️ **`read`（站内已读）与 `delivery_status`（推送投递状态）是两件事**，不要用 `delivery_status` 驱动红点。
 
+> **送达渠道（服务端行为，App 无需处理）**：告警升级（`ALARM_ESCALATED`）除站内通知与 App 推送外，还会经华为云 **SMN** 向值班人员订阅的手机/邮箱发送短信/邮件，作为设备离线或 App 未安装时的兜底。
+
 列表响应额外带 `unread` 总数。
 
 ---
@@ -478,4 +480,4 @@ wss://<server-host>:8443/api/v1/ws/stream?token=<access_token>&types=ALARM_CREAT
 | 家属账号来源 | 由机构管理员在 PC 控制台创建后分发；App 不提供自助注册入口 |
 | 演示机构 | `11111111-1111-1111-1111-111111111111`，预置房间 301/302 |
 | 推送 | 当前 `PUSH_PROVIDER=mock`，真实推送需受信 HTTPS 证书 + 华为 AGC 配置 |
-| 实时视频 | `/edge/*` 目前 502（服务器上 Edge 未启动），联调前需先起 Edge |
+| 实时视频 | 已部署 Edge 供流（`/edge/*` 可用）；设备需在线且会话 ack 后变 `ACTIVE` 才能出画面 |
