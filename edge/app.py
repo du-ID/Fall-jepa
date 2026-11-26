@@ -82,9 +82,14 @@ class EdgeService:
                                     self.latest_frame, self.process_relay_command,
                                     lambda value: self.update_state(relay=value))
         obs = settings.values["obs"]
-        token = os.environ.get(obs["token_env"], "")
-        self.uploader = ObsUploader(HttpsUploadTargetProvider(obs["signer_url"], token)) if obs["signer_url"] else None
-        self.finalizer = HttpsUploadFinalizer(obs["finalizer_url"], token) if obs["finalizer_url"] else None
+        cloud_base = (obs.get("cloud_base_url") or "").strip()
+        token = os.environ.get(obs.get("ingest_token_env", "INGEST_AUTH_TOKEN"), "") or os.environ.get("INGEST_AUTH_TOKEN", "")
+        if cloud_base:
+            self.uploader = ObsUploader(HttpsUploadTargetProvider(cloud_base, self.device, token))
+            self.finalizer = HttpsUploadFinalizer(cloud_base, self.device, token)
+        else:
+            self.uploader = None
+            self.finalizer = None
 
     def start(self):
         if self.started or self.enrollment_restart_required:
@@ -508,11 +513,15 @@ class EdgeService:
                     return
                 try:
                     key, event_id = item["object_key"], item["event_id"]
+                    try:
+                        size_bytes = Path(item["clip_path"]).stat().st_size
+                    except OSError:
+                        size_bytes = None
                     if not key:
                         key = self.uploader.upload(event_id, Path(item["clip_path"]))
                         self.store.set_media(event_id, key, self.finalizer is None)
                     if self.finalizer:
-                        self.finalizer(event_id, key)
+                        self.finalizer(key, size_bytes)
                         self.store.set_media(event_id, key, True)
                 except Exception as error:
                     LOG.warning("OBS sync pending for %s (%s)", item["event_id"], type(error).__name__)

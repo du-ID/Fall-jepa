@@ -62,8 +62,9 @@ class CloudContractTests(unittest.TestCase):
 
     def test_obs_adapters_keep_cloud_token_off_object_storage(self):
         event_id = str(uuid4())
-        signer = HttpsUploadTargetProvider("https://cloud.example/sign", "cloud-token")
-        finalize = HttpsUploadFinalizer("https://cloud.example/finalize", "cloud-token")
+        recording_id = f"rec-{event_id}"
+        signer = HttpsUploadTargetProvider("https://cloud.example", "edge-1", "dev-token")
+        finalize = HttpsUploadFinalizer("https://cloud.example", "edge-1", "dev-token")
         seen = []
 
         def intercept(request, timeout):
@@ -74,8 +75,9 @@ class CloudContractTests(unittest.TestCase):
             data = json.loads(request.data)
             seen.append((request.method, request.full_url, headers, data))
             answer = {"success": True, "data": {
+                "recording_id": recording_id,
                 "upload_url": "https://obs.example/video?signature=signed",
-                "object_key": f"events/{event_id}.mp4", "headers": {"x-content-tag": "test"},
+                "headers": {"x-content-tag": "test"},
             }}
             return io.BytesIO(json.dumps(answer).encode())
 
@@ -84,16 +86,18 @@ class CloudContractTests(unittest.TestCase):
         ):
             path = Path(root) / "video.mp4"
             path.write_bytes(b"video contents")
-            object_key = ObsUploader(signer).upload(event_id, path)
-            finalize(event_id, object_key)
+            cid = ObsUploader(signer).upload(event_id, path)
+            finalize(cid, 14)
+        self.assertEqual(cid, recording_id)
         self.assertEqual([request[0] for request in seen], ["POST", "PUT", "POST"])
-        self.assertEqual(seen[0][2]["authorization"], "Bearer cloud-token")
-        self.assertEqual(seen[0][3], {"event_id": event_id, "content_type": "video/mp4", "size_bytes": 14})
+        self.assertEqual(seen[0][2]["x-device-token"], "dev-token")
+        self.assertEqual(seen[0][3], {"device_id": "edge-1", "content_type": "video/mp4", "size_bytes": 14})
+        self.assertTrue(seen[0][1].endswith(f"/api/v1/events/{event_id}/recordings/upload-url"))
         self.assertNotIn("authorization", seen[1][2])
         self.assertEqual(seen[1][2]["x-content-tag"], "test")
         self.assertEqual(seen[1][2]["content-length"], "14")
-        self.assertEqual(seen[1][3], b"video contents")
-        self.assertEqual(seen[2][3], {"event_id": event_id, "video_object_key": object_key})
+        self.assertEqual(seen[2][3], {"device_id": "edge-1", "size_bytes": 14})
+        self.assertTrue(seen[2][1].endswith(f"/api/v1/recordings/{recording_id}/complete"))
 
 
 @unittest.skipIf(Broker is None, "install amqtt==0.11.3 to run the MQTT loopback")

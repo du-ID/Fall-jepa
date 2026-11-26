@@ -22,9 +22,8 @@
     "key_file": null
   },
   "obs": {
-    "signer_url": "",
-    "finalizer_url": "",
-    "token_env": "FALLJEPA_OBS_TOKEN"
+    "cloud_base_url": "",
+    "ingest_token_env": "INGEST_AUTH_TOKEN"
   },
   "relay": {
     "url": "",

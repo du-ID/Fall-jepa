@@ -320,10 +320,10 @@ def _open_https(request: Request, timeout: int):
         raise RuntimeError(f"{request.method} connection failed") from None
 
 
-def _post_json(endpoint: str, token: str, payload: dict, timeout: int) -> dict:
+def _post_json(endpoint: str, token: str, payload: dict, timeout: int, *, device_token: bool = False) -> dict:
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        headers["X-Device-Token" if device_token else "Authorization"] = token if device_token else f"Bearer {token}"
     request = Request(_https_url(endpoint), _encode(payload), headers, method="POST")
     with _open_https(request, timeout) as response:
         data = json.loads(response.read(128 * 1024))
@@ -335,38 +335,49 @@ def _post_json(endpoint: str, token: str, payload: dict, timeout: int) -> dict:
 @dataclass(frozen=True)
 class UploadTarget:
     url: str = field(repr=False)
-    object_key: str
+    recording_id: str
     headers: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)
 class HttpsUploadTargetProvider:
-    """Configurable Cloud signer adapter pending the shared OpenAPI contract."""
+    """向云端申请录像上传授权：device 令牌，返回预签名 URL 与 recording_id。"""
 
-    endpoint: str
+    base_url: str
+    device_id: str
     token: str = field(default="", repr=False)
     timeout: int = 15
 
     def __call__(self, event_id: str, path: Path) -> UploadTarget:
-        response = _post_json(self.endpoint, self.token, {
-            "event_id": event_id, "content_type": "video/mp4", "size_bytes": path.stat().st_size,
-        }, self.timeout)
+        endpoint = self.base_url.rstrip("/") + f"/api/v1/events/{event_id}/recordings/upload-url"
+        response = _post_json(endpoint, self.token, {
+            "device_id": self.device_id, "content_type": "video/mp4", "size_bytes": path.stat().st_size,
+        }, self.timeout, device_token=True)
         data = response.get("data")
-        if not isinstance(data, dict) or not isinstance(data.get("upload_url"), str):
+        if (
+            not isinstance(data, dict)
+            or not isinstance(data.get("upload_url"), str)
+            or not data.get("recording_id")
+        ):
             raise RuntimeError("Cloud did not return a signed upload target")
-        return UploadTarget(_https_url(data["upload_url"]), data.get("object_key", ""), data.get("headers", {}))
+        return UploadTarget(_https_url(data["upload_url"]), str(data["recording_id"]), data.get("headers", {}))
 
 
 @dataclass(frozen=True)
 class HttpsUploadFinalizer:
-    """Configurable Cloud record update after OBS accepts the upload."""
+    """对象上传完成后向云端 complete 回调（device 令牌）。"""
 
-    endpoint: str
+    base_url: str
+    device_id: str
     token: str = field(default="", repr=False)
     timeout: int = 15
 
-    def __call__(self, event_id: str, object_key: str) -> None:
-        _post_json(self.endpoint, self.token, {"event_id": event_id, "video_object_key": object_key}, self.timeout)
+    def __call__(self, recording_id: str, size_bytes: int | None) -> None:
+        endpoint = self.base_url.rstrip("/") + f"/api/v1/recordings/{recording_id}/complete"
+        payload = {"device_id": self.device_id}
+        if size_bytes is not None:
+            payload["size_bytes"] = size_bytes
+        _post_json(endpoint, self.token, payload, self.timeout, device_token=True)
 
 
 @dataclass(frozen=True)
@@ -377,8 +388,8 @@ class ObsUploader:
     def upload(self, event_id: str, path: Path) -> str:
         path = Path(path)
         target = self.request_target(event_id, path)
-        if not isinstance(target.object_key, str) or not target.object_key.strip():
-            raise ValueError("Signed upload response did not supply an object key")
+        if not isinstance(target.recording_id, str) or not target.recording_id.strip():
+            raise ValueError("Signed upload response did not supply a recording id")
         if not isinstance(target.headers, dict) or not all(
             isinstance(key, str) and isinstance(value, str) for key, value in target.headers.items()
         ):
@@ -389,4 +400,4 @@ class ObsUploader:
             headers["content-length"] = str(path.stat().st_size)
             request = Request(_https_url(target.url), video, headers, method="PUT")
             with _open_https(request, self.timeout):
-                return target.object_key
+                return target.recording_id
