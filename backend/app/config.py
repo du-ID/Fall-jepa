@@ -82,6 +82,15 @@ class Settings(BaseSettings):
     # Windows 未安装 tzdata 时 ZoneInfo 不可用，退回固定偏移（中国无夏令时）
     push_utc_offset_hours: int = 8
 
+    # --- 华为云 SMN 消息通知（短信/邮件/语音，告警升级的兜底渠道）---
+    # 与 App 推送互补：设备离线/App 未装/夜间告警时通过主题订阅触达值班人员
+    smn_enabled: bool = False
+    smn_topic_urn: str | None = None
+    smn_region: str = "cn-north-4"
+    # 留空时回退复用 OBS(S3) 的 AK/SK
+    smn_access_key: str | None = None
+    smn_secret_key: str | None = None
+
     # --- 华为 Push Kit（PUSH_PROVIDER=huawei 时启用） ---
     # 凭据来自华为 AppGallery Connect；留空则启动时不会尝试真实推送
     huawei_push_app_id: str | None = None

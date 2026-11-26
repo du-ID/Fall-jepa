@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from . import models, push_provider
+from . import models, push_provider, smn_provider
 from .config import settings
 from .db import SessionLocal
 from .distributed_lock import redis_lock
@@ -168,20 +168,25 @@ def notify_alarm_escalated(
     # 升级目标是系统管理员时不受机构过滤（系统管理员通常不归属具体机构）
     scope = None if target_role == "SYSTEM_ADMIN" else alarm.organization_id
     user_ids = [user.user_id for user in _active_users(db, scope, {target_role})]
-    return _add(
+    body = f"{room_name or '未知房间'} 的 {alarm.risk_level} 告警超时未确认，已升级至 {target_role}"
+    created = _add(
         db,
         organization_id=alarm.organization_id,
         user_ids=user_ids,
         notification_type=TYPE_ALARM_ESCALATED,
         severity="CRITICAL",
         title="告警已升级",
-        body=f"{room_name or '未知房间'} 的 {alarm.risk_level} 告警超时未确认，已升级至 {target_role}",
+        body=body,
         dedupe_key=f"escalated:{alarm.alarm_id}:{target_role}",
         alarm_id=alarm.alarm_id,
         event_id=alarm.event_id,
         device_id=alarm.device_id,
         resident_id=resident_id,
     )
+    if created:
+        # 升级为最高优先级信号，额外走 SMN 兜底（短信/邮件/语音）；失败只记日志，不影响主流程
+        smn_provider.publish(subject="【Fall-JEPA】告警升级", message=body)
+    return created
 
 
 def notify_device_offline(db: Session, device: models.Device) -> int:

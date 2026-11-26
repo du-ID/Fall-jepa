@@ -22,4 +22,5 @@ cryptography==50.0.2
 # MQTT 上行接入（未启用时仍走 REST 摄入）
 paho-mqtt==2.2.0
 # S3 / OBS 对象存储（STORAGE_BACKEND=s3 时使用）
-boto3==1.44.3
+boto3==1.44.3# 华为云 SMN 消息通知（短信/邮件/语音），仅 SMN_ENABLED=true 时加载
+huaweicloudsdksmn
