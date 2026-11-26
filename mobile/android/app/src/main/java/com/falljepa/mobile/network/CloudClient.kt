@@ -68,11 +68,15 @@ object CloudClient {
             .create(FallJepaApi::class.java)
     }
 
-    /** ws(s):// URL derived from [host]. */
-    private fun wsUrl(): String = host
-        .replace("https://", "wss://")
-        .replace("http://", "ws://")
-        .trimEnd('/') + "/ws"
+    /** ws(s):// URL derived from [host], pointed at the Cloud stream with a query token. */
+    private fun wsUrl(): String {
+        val base = host
+            .replace("https://", "wss://")
+            .replace("http://", "ws://")
+            .trimEnd('/')
+        val token = accessToken?.let { "?token=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""
+        return base + "/api/v1/ws/stream" + token
+    }
 
     /**
      * Opens the realtime channel and reconnects with backoff. Emits each parsed frame.

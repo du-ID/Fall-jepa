@@ -229,8 +229,9 @@ data class WsEnvelope(
     @SerializedName("trace_id") val traceId: String? = null,
     @SerializedName("published_at") val publishedAt: Long = 0L,
     @SerializedName("payload") val payload: com.google.gson.JsonObject? = null,
-    // HELLO frame is sent unwrapped
+    // Cloud /ws/stream envelope is {type, data}; older mock frames use message_type/payload.
     @SerializedName("type") val type: String? = null,
+    @SerializedName("data") val data: com.google.gson.JsonObject? = null,
 )
 
 /** Minimal push payload (Section 2.7) — App must fetch detail by alarm_id. */

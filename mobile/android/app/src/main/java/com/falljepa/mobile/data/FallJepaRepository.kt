@@ -164,21 +164,18 @@ class FallJepaRepository {
         }
         return CloudClient.openSocket(
             onFrame = { env ->
-                val payload = env.payload
-                when (env.messageType) {
-                    "STATUS_UPDATE" -> payload?.let {
+                val type = env.type ?: env.messageType
+                val payload = env.data ?: env.payload
+                when (type) {
+                    "STATUS_UPDATE", "TELEMETRY_UPDATE" -> payload?.let {
                         runCatching { CloudClient.gson.fromJson(it, StatusDto::class.java) }
                             .onSuccess { dto -> onStatus(dto.toModel()) }
                     }
-                    "TELEMETRY_UPDATE" -> payload?.let {
-                        runCatching { CloudClient.gson.fromJson(it, StatusDto::class.java) }
-                            .onSuccess { dto -> onStatus(dto.toModel()) }
-                    }
-                    "ALARM_NEW" -> payload?.let {
+                    "ALARM_CREATED", "ALARM_NEW" -> payload?.let {
                         runCatching { CloudClient.gson.fromJson(it, AlarmDto::class.java) }
                             .onSuccess { dto -> onAlarm(dto.toModel()) }
                     }
-                    "ALARM_UPDATED" -> payload?.let {
+                    "ALARM_UPDATED", "ALARM_ESCALATED" -> payload?.let {
                         runCatching { CloudClient.gson.fromJson(it, AlarmDto::class.java) }
                             .onSuccess { dto -> onAlarmUpdated(dto.toModel()) }
                     }
