@@ -3,6 +3,7 @@ package com.falljepa.mobile.live
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -76,26 +79,39 @@ fun LiveVideoPanel(
     val context = LocalContext.current
     val controller = remember(source, recording) { LivePlayerController(context, recording) }
     val webrtc = remember(source) { WebRtcClient(context) }
+    val mjpeg = remember(source) { MjpegPlayerController(context) }
     val status by controller.status.collectAsStateWithLifecycle()
     val rtcStatus by webrtc.status.collectAsStateWithLifecycle()
+    val mjpegStatus by mjpeg.status.collectAsStateWithLifecycle()
     var muted by remember(source) { mutableStateOf(true) }
 
     val isWebRtc = source is VideoSource.WebRtc
+    val isMjpeg = source is VideoSource.Mjpeg
     // The active state depends on which transport is in play.
-    val activeState = if (isWebRtc) rtcStatus.state else status.state
-    val activeMessage = if (isWebRtc) rtcStatus.message else status.message
+    val activeState = when {
+        isWebRtc -> rtcStatus.state
+        isMjpeg -> mjpegStatus.state
+        else -> status.state
+    }
+    val activeMessage = when {
+        isWebRtc -> rtcStatus.message
+        isMjpeg -> mjpegStatus.message
+        else -> status.message
+    }
 
     // Stop the stream when the screen leaves; restart when it returns.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, controller, webrtc) {
+    DisposableEffect(lifecycleOwner, controller, webrtc, mjpeg) {
         val obs = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
                     controller.pause()
                     webrtc.closeConnection()
+                    mjpeg.stop()
                 }
                 Lifecycle.Event.ON_START -> {
                     if (source is VideoSource.WebRtc && webrtc.signaling != null) webrtc.connect(source)
+                    if (source is VideoSource.Mjpeg) mjpeg.play(source)
                     if (!recording || (source as? VideoSource.Progressive)?.loop == true) controller.resume()
                 }
                 else -> Unit
@@ -106,6 +122,7 @@ fun LiveVideoPanel(
             lifecycleOwner.lifecycle.removeObserver(obs)
             controller.release()
             webrtc.release()
+            mjpeg.release()
         }
     }
 
@@ -126,6 +143,7 @@ fun LiveVideoPanel(
                 }
                 webrtc.connect(source)
             }
+            is VideoSource.Mjpeg -> mjpeg.play(source)
             else -> controller.play(source)
         }
     }
@@ -149,6 +167,17 @@ fun LiveVideoPanel(
                 update = { view -> webrtc.attachRenderer(view) },
                 modifier = Modifier.fillMaxSize(),
             )
+        } else if (isMjpeg && source != null) key(source) {
+            // MJPEG 帧由 MjpegPlayerController 解码成 Bitmap，直接以 Image 绘制。
+            val bitmap = mjpeg.frame
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         } else if (source != null) key(source) {
             AndroidView<PlayerView>(
                 factory = { ctx ->
@@ -176,8 +205,11 @@ fun LiveVideoPanel(
                 message = activeMessage ?: "画面不可用",
                 canRetry = activeState != LiveState.UNAUTHORIZED,
                 onRetry = {
-                    if (isWebRtc) (source as? VideoSource.WebRtc)?.let { webrtc.connect(it) }
-                    else controller.retry()
+                    when {
+                        isWebRtc -> (source as? VideoSource.WebRtc)?.let { webrtc.connect(it) }
+                        isMjpeg -> mjpeg.retry()
+                        else -> controller.retry()
+                    }
                 },
             )
             else -> Unit
@@ -287,7 +319,7 @@ fun LiveVideoPanel(
                     .padding(FjSpace.sm),
                 horizontalArrangement = Arrangement.spacedBy(FjSpace.xs),
             ) {
-                if (!isWebRtc) {
+                if (!isWebRtc && !isMjpeg) {
                     CircleControl(
                         label = if (muted) "开启声音" else "静音",
                         onClick = { muted = controller.toggleMute() },

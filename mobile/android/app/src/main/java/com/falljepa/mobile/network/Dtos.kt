@@ -228,6 +228,8 @@ data class LiveSessionDto(
      * fill it to serve HLS/MP4, and the app renders pixels either way.
      */
     @SerializedName("hls_url") val hlsUrl: String? = null,
+    /** 后端统一 MJPEG 实时预览地址（/live.mjpg?device_id&token）；M11 走此通道。 */
+    @SerializedName("preview_url") val previewUrl: String? = null,
     @SerializedName("media_ready") val mediaReady: Boolean = false,
 )
 

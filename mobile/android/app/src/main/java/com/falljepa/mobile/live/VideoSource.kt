@@ -56,6 +56,15 @@ sealed interface VideoSource {
     ) : VideoSource
 
     /**
+     * MJPEG multipart over HTTP — the Cloud's unified live preview (`preview_url`).
+     * Rendered by [MjpegPlayerController] because ExoPlayer cannot decode multipart MJPEG.
+     */
+    data class Mjpeg(
+        override val label: String,
+        val url: String,
+    ) : VideoSource
+
+    /**
      * WebRTC — the contract's target for PC/Mobile live view (Section 3.9).
      *
      * [signalingUrl] and [token] come from POST /api/v1/live/session. [edgeSignalingBase]

@@ -128,11 +128,12 @@ class LivePlayerController(private val context: Context, private val recording: 
                 emit(LiveState.UNAUTHORIZED, "WebRTC 通道需要接入渲染库")
                 null
             }
+            is VideoSource.Mjpeg -> null // MJPEG 由 MjpegPlayerController 渲染，ExoPlayer 不参与
         }
         if (item != null) {
             p.setMediaItem(item)
         }
-        if (source is VideoSource.WebRtc) return
+        if (source is VideoSource.WebRtc || source is VideoSource.Mjpeg) return
         p.prepare()
         p.play()
     }

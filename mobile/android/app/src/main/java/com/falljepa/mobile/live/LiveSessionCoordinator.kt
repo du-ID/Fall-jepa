@@ -79,6 +79,10 @@ class LiveSessionCoordinator(
         // WebRTC wins over the convenience URL when an Edge is configured, because otherwise
         // the WebRTC path can never be exercised on a deployment whose mock Cloud also serves
         // HLS — which is exactly how it stayed untested.
+        // M11：后端已提供统一 MJPEG 预览（preview_url），优先使用，避免 App 侧 WebRTC 渲染依赖。
+        s.previewUrl?.takeIf { it.isNotBlank() }?.let { feed ->
+            return VideoSource.Mjpeg(label = label, url = feed)
+        }
         val preferWebRtc = route == MediaRoute.WebRtc && !edgeSignalingBase.isNullOrBlank()
         if (!preferWebRtc) {
             s.hlsUrl?.takeIf { it.isNotBlank() }?.let { feed ->
