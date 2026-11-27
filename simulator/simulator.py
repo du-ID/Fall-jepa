@@ -819,10 +819,14 @@ def main() -> int:
     )
     parser.add_argument("--mobile-password", default="Demo@12345", help="移动端模拟账号密码")
     parser.add_argument(
-        "--admin-user", default=None, help="用管理账号从 /rooms 拉取云端真实 room_id（用户名）"
+        "--admin-user",
+        default=os.environ.get("ADMIN_USER"),
+        help="用管理账号从 /rooms 拉取云端真实 room_id（用户名；也可用 env ADMIN_USER）",
     )
     parser.add_argument(
-        "--admin-password", default=None, help="管理账号密码（配合 --admin-user；勿写入公开文档）"
+        "--admin-password",
+        default=os.environ.get("ADMIN_PASSWORD"),
+        help="管理账号密码（配合 --admin-user；也可用 env ADMIN_PASSWORD，勿写入公开文档）",
     )
     parser.add_argument("--mobile-only", action="store_true", help="只运行移动端通知接收，不上报设备数据")
     parser.add_argument(
