@@ -82,7 +82,7 @@ interface FallJepaApi {
     @POST("api/v1/app-installs")
     suspend fun reportAppInstall(@Body body: InstallReportRequest): ApiEnvelope<Any>
 
-    // ---- live video -----------------------------------------------------
-    @POST("api/v1/live/session")
-    suspend fun liveSession(@Query("device_id") deviceId: String): ApiEnvelope<LiveSessionDto>
+    // ---- live video (M11) ----------------------------------------------
+    @POST("api/v1/devices/{deviceId}/live-sessions")
+    suspend fun liveSession(@Path("deviceId") deviceId: String): ApiEnvelope<LiveSessionDto>
 }
