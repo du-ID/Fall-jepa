@@ -2,9 +2,9 @@
 # 生成自签 TLS 证书（写入 compose 的 letsencrypt 卷），支持 IP 与域名。
 #
 # 用法：
-#   DOMAIN=1.92.100.248 sh deploy/init-selfsigned-cert.sh
+#   DOMAIN=<server-host> sh deploy/init-selfsigned-cert.sh
 #   DOMAIN=example.com  sh deploy/init-selfsigned-cert.sh
-#   FORCE=1 DOMAIN=1.92.100.248 sh deploy/init-selfsigned-cert.sh   # 覆盖重建
+#   FORCE=1 DOMAIN=<server-host> sh deploy/init-selfsigned-cert.sh   # 覆盖重建
 #
 # 环境变量：
 #   DOMAIN              证书 CN / SAN，必填（可以填公网 IP）
@@ -23,7 +23,7 @@ DAYS="${DAYS:-825}"
 FORCE="${FORCE:-0}"
 
 if [ -z "$DOMAIN" ]; then
-    echo "缺少 DOMAIN：DOMAIN=1.92.100.248 sh deploy/init-selfsigned-cert.sh" >&2
+    echo "缺少 DOMAIN：DOMAIN=<server-host> sh deploy/init-selfsigned-cert.sh" >&2
     exit 1
 fi
 

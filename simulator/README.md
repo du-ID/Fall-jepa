@@ -89,7 +89,7 @@ python mock_clients.py --mode mobile --seconds 15       # 订阅实时推送 15 
 python mock_clients.py --mode rbac                      # 权限越权用例验证
 ```
 
-默认以 `orgadmin / Demo@12345` 登录，可用 `--username` / `--password` 切换账号
+默认以 `orgadmin` 登录（口令见 `backend/app/seed.py`），可用 `--username` / `--password` 切换账号
 （如 `--username staff` 验证「护理人员不能下发命令」）。
 需要 Edge Simulator 同时在跑，PC 下发的命令才会有回执，Mobile 才能收到新告警。
 

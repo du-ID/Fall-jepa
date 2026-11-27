@@ -82,7 +82,7 @@
 ### 模拟器端到端（已在 emulator-5554 实测）
 - 启动模拟器（WHPX 加速）→ 安装 APK → 连云端 `FJ_CLOUD_BASE=https://<server-host>:8443`。
 - **自签证书信任已生效**（原报 `CertPathValidatorException`，加入 `server_crt.pem` + `network_security_config` 后消失）。
-- 用 `orgadmin/Demo@12345` 登录成功；WS 顶部显示「已连接」；设备 `Edge Room101/102/103` 在线、`Edge Room104` 离线；监护页待处理告警 22 条。
+- 用 `orgadmin`（口令见 `backend/app/seed.py`）登录成功；WS 顶部显示「已连接」；设备 `Edge Room101/102/103` 在线、`Edge Room104` 离线；监护页待处理告警 22 条。
 - **实时 MJPEG 已打通**：修正 `liveSession` 路径后，logcat `POST …/devices/{id}/live-sessions → 200`、`FjLive source=Mjpeg`；画面显示「LIVE / Edge Room102 / 时间戳 / 警告 48% / FALL-JEPA EDGE - SIMULATED MJPEG」，无错误提示。
 - 已确认 `family`（FAMILY 角色）设备页无实时设备（无 `/devices` 权限），家属端以告警/事件为主；实时视频验证用 `orgadmin`。
 

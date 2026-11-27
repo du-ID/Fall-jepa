@@ -66,11 +66,11 @@ JWT 双令牌（HS256）：Access 30 分钟、Refresh 7 天，Refresh 每次刷�
 
 | 账号 | 密码 | 角色 | 说明 |
 |---|---|---|---|
-| `admin` | `Admin@12345` | SYSTEM_ADMIN | 全局可见，唯一可跨组织查看 |
-| `orgadmin` | `Demo@12345` | ORGANIZATION_ADMIN | 本组织全部数据 + 告警处置 + 命令下发 |
-| `staff` | `Demo@12345` | CARE_STAFF | 本组织数据 + 告警处置，**不能下发命令** |
-| `viewer` | `Demo@12345` | VIEWER | 本组织只读 |
-| `family` | `Demo@12345` | FAMILY | 需绑定居户；未绑定时结果为空（不报错） |
+| `admin` | `BOOTSTRAP_ADMIN_PASSWORD`（环境变量） | SYSTEM_ADMIN | 全局可见，唯一可跨组织查看 |
+| `orgadmin` | 见 `backend/app/seed.py` | ORGANIZATION_ADMIN | 本组织全部数据 + 告警处置 + 命令下发 |
+| `staff` | 见 `backend/app/seed.py` | CARE_STAFF | 本组织数据 + 告警处置，**不能下发命令** |
+| `viewer` | 见 `backend/app/seed.py` | VIEWER | 本组织只读 |
+| `family` | 见 `backend/app/seed.py` | FAMILY | 需绑定居户；未绑定时结果为空（不报错） |
 
 权限过滤全部在服务端完成：非系统管理员的列表查询按 `organization_id` 收敛，
 单资源越权统一返回 404（避免用状态码探测资源存在性）。

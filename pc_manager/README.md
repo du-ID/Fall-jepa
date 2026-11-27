@@ -74,8 +74,8 @@ python -m pc_manager.mock_cloud --port 8765 --mqtt-port 1883 --serve-broker
 
 | 设置 | 示例 | 说明 |
 | --- | --- | --- |
-| REST 地址 | `https://1.92.100.248:8443` | 业务请求使用 `/api/v1`，健康检查使用 `/health` |
-| WebSocket 地址 | `wss://1.92.100.248:8443/api/v1/ws/stream` | 从 REST 地址推导。连接时自动附加临时令牌和告警订阅类型 |
+| REST 地址 | `https://<server-host>:8443` | 业务请求使用 `/api/v1`，健康检查使用 `/health` |
+| WebSocket 地址 | `wss://<server-host>:8443/api/v1/ws/stream` | 从 REST 地址推导。连接时自动附加临时令牌和告警订阅类型 |
 | 账号、密码 | Cloud 提供 | 通过 PC 登录窗口输入 |
 
 云端采用自签证书时，从 Cloud 团队取得信任证书并核对指纹，由部署人员导入 Windows 当前用户的受信任根。服务证书的 SAN 须覆盖实际连接的 IP 或主机名。原生 PC Manager 直接使用 HTTPS/WSS。浏览器控制台使用 Cloud 提供的同源入口。

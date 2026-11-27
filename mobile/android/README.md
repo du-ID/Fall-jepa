@@ -68,7 +68,7 @@ npm start
 
 验证：`curl http://localhost:8080/health` 应返回 200。
 
-演示账号：`family` / `demo1234`
+演示账号：`family`（演示口令见 `mobile/mockcloud/src/server.js` 与 `LocalDemoApi.kt`）
 
 ### 2. 启动模拟 Edge（可选，用于实时画面）
 

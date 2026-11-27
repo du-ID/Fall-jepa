@@ -18,7 +18,7 @@ WebSocket ws://localhost:8080/ws
 Health    http://localhost:8080/health
 ```
 
-**演示账号**：`username = family`，`password = demo1234`
+**演示账号**：`username = family`，密码见 `src/server.js`
 
 ## 端到端自测
 

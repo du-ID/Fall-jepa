@@ -47,7 +47,7 @@ curl -k -s https://127.0.0.1:8443/health
 python -m pc_manager
 ```
 
-选择「Cloud / 云端」连接，用 `orgadmin / Demo@12345`（或 `admin`）登录，逐项验收：
+选择「Cloud / 云端」连接，用 `orgadmin`（口令见 `backend/app/seed.py`；或 `admin`）登录，逐项验收：
 
 | 验收项 | 期望 |
 |---|---|

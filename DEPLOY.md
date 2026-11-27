@@ -124,7 +124,7 @@ curl -fsS https://$DOMAIN/health
 1. 用 `backend/.env.docker` 里的 `BOOTSTRAP_ADMIN_PASSWORD` 登录 `https://$DOMAIN/`，账号 `admin`。
 2. 在「用户管理」创建真实账号（系统管理员 / 机构管理员 / 护理人员 / 观察者）。
 3. 在「组织与房间」创建真实机构、房间、住户；建立家属照护关系。
-4. 禁用演示账号（`orgadmin` / `staff` / `viewer` / `family`），或至少改掉 `Demo@12345`。
+4. 禁用演示账号（`orgadmin` / `staff` / `viewer` / `family`），或至少改掉演示默认口令（见 `backend/app/seed.py`）。
 5. 修改 `backend/.env.docker`：`BOOTSTRAP_DEMO_USERS=false`，然后重建后端：
 
 ```bash
@@ -354,7 +354,7 @@ docker compose ps
 cd /opt/falljepa
 cp .env.production.example .env
 # 编辑 .env：
-#   DOMAIN=1.92.100.248
+#   DOMAIN=<server-host>
 #   EDGE_UPSTREAM=<Edge 公网IP:9100>
 #   FALLJEPA_IMAGE=swr.cn-north-4.myhuaweicloud.com/falljepa/falljepa-cloud:1.0.0   # 走 §14 时填
 ```
@@ -362,16 +362,16 @@ cp .env.production.example .env
 `backend/.env.docker` 只改一行：
 
 ```bash
-LIVE_STREAM_BASE_URL=https://1.92.100.248:8443/edge
+LIVE_STREAM_BASE_URL=https://<server-host>:8443/edge
 ```
 
 ### 13.3 生成自签证书
 
 ```bash
-PROJECT=falljepa DOMAIN=1.92.100.248 sh deploy/init-selfsigned-cert.sh
+PROJECT=falljepa DOMAIN=<server-host> sh deploy/init-selfsigned-cert.sh
 ```
 
-脚本会生成带 `subjectAltName` 的证书（IP 场景为 `IP:1.92.100.248`），写入 compose 卷
+脚本会生成带 `subjectAltName` 的证书（IP 场景为 `IP:<server-host>`），写入 compose 卷
 `falljepa_letsencrypt`。**不要手写 `-subj /CN=<IP>`**：只有 CN、没有 SAN 的证书会被
 Chrome/Edge 直接拒绝，连"继续访问"都没有。
 
@@ -401,16 +401,16 @@ docker compose up -d --no-build
 ```bash
 docker compose ps
 docker compose exec nginx nginx -t
-curl -kI https://1.92.100.248:8443/health
+curl -kI https://<server-host>:8443/health
 ```
 
-浏览器打开 `https://1.92.100.248:8443/`，走「高级 → 继续前往」。
+浏览器打开 `https://<server-host>:8443/`，走「高级 → 继续前往」。
 
 ### 13.6 消除证书告警（可选，演示加分）
 
 ```bash
 docker run --rm --entrypoint cat -v falljepa_letsencrypt:/etc/letsencrypt \
-  certbot/certbot /etc/letsencrypt/live/1.92.100.248/fullchain.pem > falljepa-selfsigned.crt
+  certbot/certbot /etc/letsencrypt/live/<server-host>/fullchain.pem > falljepa-selfsigned.crt
 ```
 
 把 `falljepa-selfsigned.crt` 导入演示电脑/手机的受信任根证书列表。
