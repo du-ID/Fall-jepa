@@ -67,14 +67,15 @@
 - **推送**：FCM 需自备 Firebase 工程；无 Firebase 时使用 `noFcm` 源集（`BackgroundPush` 为空实现，仅用 WS 通知）。
 - **端到端**：登录使用后端 seed 的家属演示账号（口令见 `backend/app/seed.py`）；设备/告警数据来自云端。
 
-## 六、验证边界（重要）
-本机**无 Android SDK**，以上改动**未编译、未运行**，仅完成以下静态校验：
-- 括号/圆括号平衡（逐文件）；
-- 符号一致性（新增方法/字段/路径调用点对齐）；
-- **`FallJepaApi` 19 个方法在 `LocalDemoApi` 均有一一 `override`（无遗漏）**；
-- 无残留旧签名/旧字段直用。
+## 六、编译验证结果（2026-11-27）
+本机已安装 Android SDK（`E:\Android\Sdk`：cmdline-tools + platform-tools + platforms;android-34 + build-tools;34.0.0；JDK 21），并完成真实构建验证：
+- `gradlew.bat assembleDebug` → **BUILD SUCCESSFUL**，产物 `app/build/outputs/apk/debug/app-debug.apk`（48MB，含 WebRTC `.so`）。
+- `gradlew.bat testDebugUnitTest` → **BUILD SUCCESSFUL**，37 个单测全部通过。
+- 编译中修复：`LocalDemoApi` 的 M1/M2/M5/M6 遗留（demo 旧字段、列表未用 `PageDto` 包装、`updatedAt` 可空），并同步 3 个测试到当前契约（`alarm_status`/`room_id`/`device_status`/`cpu_percent` 等）。
+- `local.properties`（`sdk.dir` + `FJ_CLOUD_BASE`）为本机文件，已 gitignore，不入库。
+- 注：默认无 `google-services.json` 时走 `src/noFcm`，不编译 `src/fcm/BackgroundPush.kt`；验证 FCM 推送需放入 `app/google-services.json`。
 
-请务必在 Android Studio 编译后按以下清单回归：
+仍未验证（需真机/后端/云端）——安装 APK 后按下列清单回归：
 1. 登录 / 登出（logout 走 204，无解析异常）；
 2. 告警：认领 → 确认 → 开始处理 → 提交处置；未到 `IN_PROGRESS` 时不得直接 `resolve`（否则后端 409）；
 3. 事件回放：能取到并播放 `playback-url` 签名地址；
