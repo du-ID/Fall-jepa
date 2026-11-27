@@ -41,6 +41,7 @@ simulator/live_recordings/
 ICT/models/
 ICT/weights/
 *.zip
+*.mp4
 .merkle-snapshot.json
 
 # --- 系统 ---
