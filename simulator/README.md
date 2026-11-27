@@ -46,6 +46,7 @@ python simulator.py --host 127.0.0.1 --port 8000 --devices 4 --rounds 5 --interv
 | `--live-port` | 9100 | Edge MJPEG 供流端口（与控制台 `LIVE_STREAM_BASE_URL` 对应） |
 | `--live-secret` | 环境变量 `LIVE_SECRET` | 预览 token 密钥，必须与云端一致 |
 | `--device-token` | 环境变量 `INGEST_AUTH_TOKEN` | 设备令牌（云端开启设备鉴权时使用） |
+| `--admin-user` / `--admin-password` | `admin` / env `BOOTSTRAP_ADMIN_PASSWORD` | 用管理账号从 `/rooms` 拉取云端真实 room_id，避免事件房间显示「未知房间」 |
 | `--keep-alive` | 关闭 | 上报结束后保持进程存活，持续上报并 ack 实时预览请求 |
 
 所有新增参数默认值等价于原来的 4 房间行为，不传即与旧版一致。
@@ -105,3 +106,15 @@ python mock_clients.py --mode rbac                      # 权限越权用例验�
 房间数超过 4 时按上述顺序循环（Room105 回到 SAFE，依此类推）。
 
 设备 / 摄像头 / 被照护人 / 房间的 ID 用固定命名空间（`uuid5`）生成，每次运行一致，便于复现验证。
+## 房间 room_id 与云端对齐（修复「未知房间」）
+
+历史问题：`uuid5("{房间名}:room")` 生成的 room_id 与云端 `rooms` 表的真实 UUID 不一致，导致事件/告警
+的房间名解析为空 → App 显示「未知房间」。后端房间名统一按 `event.room_id` 查 `rooms`（`alarms.py` / `events.py`）。
+
+修复：`simulator.py` 启动时用管理账号 `GET /api/v1/rooms`，把云端真实 `room_id` 按序写入各房间
+（`_device_ids` 优先用 `room["room_id"]`，拉取失败才回退 uuid5）。默认账号 `admin`，密码取环境变量
+`BOOTSTRAP_ADMIN_PASSWORD`（也可用 `--admin-user/--admin-password` 或 env `ADMIN_USER/ADMIN_PASSWORD` 覆盖）。
+
+部署（云端容器挂载 宿主 `/opt/edge/simulator` → 容器 `/opt/sim`）：更新 `simulator.py` 后重启 Edge 容器即可，
+启动日志会打印 `[ROOMS] 已按云端对齐 N 个房间 room_id`。修复后**新产生**的告警房间名正确；重启前的历史告警
+仍保留旧 room_id（显示「未知房间」），可按需清理。
