@@ -1,20 +1,26 @@
-# Edge 实机联调：缺失文件清单（待寻找）
+# Edge 实机联调：缺失文件清单（已解决，附源码上线记录）
 
-> 用途：列出**源码方式运行 Edge** 时，当前仓库中**未找到**、需要你另行提供的文件/依赖。
+> 状态：2026-11-27 **已解决**（ICT 算法包已提供，源码 Edge 实机已上线）；本文保留作来源与踩坑记录。
 > 依据：`edge/README.md`（第 59、136 行指出源码运行依赖「与 `edge` 同级的 ICT 算法包」；第 126 行指出发布版/源码建议 Python 3.10）。
 > 说明：服务器地址用 `<server-host>`；演示口令见 `backend/app/seed.py`。
 
-## 一、阻塞项（必需，当前仓库完全没有）
+## 一、原阻塞项：ICT 算法包（已解决 2026-11-27）
 
-### 1. ICT 算法包（含 `fall_jepa`）—— **最关键缺失**
-- **用途**：`edge/runtime.py` 顶层 `from fall_jepa.video_io import estimate_motion_states_iter`，源码 Edge 的视觉推理必需。
-- **README 依据**：`edge/README.md` 第 59 行「从源码运行时，默认查找**工作区算法包**」；第 136 行「重构建需要保留**与 `edge` 同级的 ICT 算法包**及 `common` 契约目录」。
-- **期望位置（任选其一）**：
-  - 仓库根放 **`ICT/`**（与 `edge` 同级），内部含 `fall_jepa` 包；
-  - 或提供可 `pip install` 的 **`fall_jepa` wheel（.whl）**。
-- **必须包含**：`fall_jepa/video_io.py`（函数 `estimate_motion_states_iter`）及其推理依赖模块。
-- **验证**：`python -c "import fall_jepa.video_io"` 成功。
-- **现状证据**：全仓 `find` 无 `ICT` / `fall_jepa`；`edge/dist/Fall-JEPA-Edge/_internal` 里的算法是 **PyInstaller 冻结产物**（PYZ），不能给源码 `import`，也不能反推出源码。
+### 1. ICT 算法包（含 `fall_jepa`）—— **已提供并跑通**
+- 用户提供 `Fall-JEPA-designed for ICT-v1.0-powered by V4.1.zip`，已解压为仓库根 **`ICT/`**（与 `edge` 同级，含 `fall_jepa/` 源码 + `models/B41_clip.onnx`/`B41_head.onnx` + `weights/B41_head.pt`）。
+- 已确认 `fall_jepa/video_io.py` 含 `estimate_motion_states_iter`；`PYTHONPATH=ICT` 下 `import edge.runtime` 成功。
+- `ICT/`、`*.onnx`、`*.pt`、`*.zip` 均已加入 `.gitignore`（大模型/第三方算法不入库）。
+
+### 2. 源码 Edge 实机上线（2026-11-27 实测通过）
+- 环境：`edge/.venv`（Python 3.13，装 `edge/requirements.txt`）。
+- **坑：`opencv-python-headless` 最新 5.x 移除了 `cv2.HOGDescriptor`**（`edge/vision.py:146` 需要），启动报 `AttributeError`；需装 **OpenCV 4.x**：`pip install "opencv-python-headless>=4.10,<5"`。
+- 启动（源码，headless）：
+  ```bash
+  PYTHONPATH=ICT REQUESTS_CA_BUNDLE=<导出的CA.crt> INGEST_AUTH_TOKEN=<env> \
+    edge/.venv/Scripts/python.exe -m edge --headless --autostart
+  ```
+- 结果：设备 `6c985da1` 在云端 **ONLINE**、上报 `risk≈0.0003 (SAFE)`、`model=1.0.0`（源码 telemetry 字段为合规的 `cpu_percent`，绕过了旧 exe 的 `cpu/memory/gpu` 被拒问题）。
+- 注：`mock_room.mp4` 很短（39K），回放结束后持续上报会停；持续在线需更长视频 / RTSP / USB 摄像头。
 
 ## 二、已在仓库内、**无需外找**（可直接取用/复制）
 2. **B41 模型**：`B41_clip.onnx`、`B41_head.onnx`
