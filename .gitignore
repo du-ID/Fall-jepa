@@ -12,6 +12,8 @@ venv/
 credentials*.csv
 *.pem
 *.key
+*.onnx
+*.pt
 !.env.example
 !.env.docker.example
 !.env.production.example
@@ -36,6 +38,8 @@ simulator/live_recordings/
 .screenshots/
 .shots/
 .arts/
+ICT/
+*.zip
 .merkle-snapshot.json
 
 # --- 系统 ---
