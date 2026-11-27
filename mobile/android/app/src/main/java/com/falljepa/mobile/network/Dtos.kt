@@ -149,6 +149,7 @@ data class AlarmDto(
     @SerializedName("notes") val notes: String? = null,
     @SerializedName("created_at") val createdAt: Long = 0L,
     @SerializedName("updated_at") val updatedAt: Long? = null,
+    @SerializedName("room_name") val roomName: String? = null,
 ) {
     fun toModel() = Alarm(
         alarmId = alarmId,
@@ -163,6 +164,7 @@ data class AlarmDto(
         notes = notes,
         createdAt = createdAt,
         updatedAt = updatedAt ?: createdAt,
+        room = roomName,
     )
 }
 

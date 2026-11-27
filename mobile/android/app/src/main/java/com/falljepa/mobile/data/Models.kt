@@ -73,6 +73,7 @@ data class Alarm(
     val notes: String? = null,
     val createdAt: Long,
     val updatedAt: Long,
+    val room: String? = null,
 ) {
     /** Elapsed label used by the alert list: "5分钟", "1小时25分", "1天22小时". */
     fun elapsedLabel(now: Long = System.currentTimeMillis()): String {
