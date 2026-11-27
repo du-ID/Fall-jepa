@@ -22,6 +22,12 @@
 - 结果：设备 `6c985da1` 在云端 **ONLINE**、上报 `risk≈0.0003 (SAFE)`、`model=1.0.0`（源码 telemetry 字段为合规的 `cpu_percent`，绕过了旧 exe 的 `cpu/memory/gpu` 被拒问题）。
 - 注：`mock_room.mp4` 很短（39K），回放结束后持续上报会停；持续在线需更长视频 / RTSP / USB 摄像头。
 
+### 3. 端到端验证成功（跌倒视频，2026-11-27）
+- 用 8.2MB 跌倒视频（英文名 `fall_demo.mp4`，规避 OpenCV 中文路径）作为持续源，源码 Edge 检测到跌倒 → **CRITICAL 事件**（Edge 日志 `Local critical event …`）。
+- 云端：事件/告警归属 `device=6c985da1`（本机源码 Edge），`trigger=EVENT`、`risk_level=CRITICAL`。
+- **手机 App（orgadmin）显示对应「危险 / CRITICAL」告警**（约 17:01–17:02），且 **App 内录像回放与本地上传的跌倒视频一致** → 证明 Edge 事件录像 → 云端 → App playback 回放链路也通。
+- 结论：`视频源 → Edge 视觉推理 → 事件+录像 → 云端事件/告警 → Mobile 显示+回放` 全链路闭环。
+
 ## 二、已在仓库内、**无需外找**（可直接取用/复制）
 2. **B41 模型**：`B41_clip.onnx`、`B41_head.onnx`
    - 现成位置：`edge/dist/Fall-JEPA-Edge/_internal/edge/models/`（另有 `.build/Fall-JEPA-Edge-Debug-old/_internal/edge/models/`）。
