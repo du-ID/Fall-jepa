@@ -31,6 +31,7 @@ backend/falljepa.db-wal
 backend/falljepa.db-shm
 backend/storage/
 simulator/live_recordings/
+deploy/audit_logs.json
 
 # --- 工具与临时产物 ---
 .codeartsdoer/
