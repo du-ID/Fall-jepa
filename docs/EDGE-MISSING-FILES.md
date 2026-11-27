@@ -27,6 +27,7 @@
 - 云端：事件/告警归属 `device=6c985da1`（本机源码 Edge），`trigger=EVENT`、`risk_level=CRITICAL`。
 - **手机 App（orgadmin）显示对应「危险 / CRITICAL」告警**（约 17:01–17:02），且 **App 内录像回放与本地上传的跌倒视频一致** → 证明 Edge 事件录像 → 云端 → App playback 回放链路也通。
 - 结论：`视频源 → Edge 视觉推理 → 事件+录像 → 云端事件/告警 → Mobile 显示+回放` 全链路闭环。
+- **PC 端确认（2026-11-27）**：PC 值班台同一套 `CloudClient`（Python 3.13 venv + `FALLJEPA_PC_INSECURE_TLS=1` 连自签云端）登录 `orgadmin` 后拉取告警 670 条，其中 `device=6c985da1` 命中 **2 条**（`600920a3`、`40f8fe7b`，`trigger=EVENT`）→ **PC 端可见**；四端（Edge 实机 / 云端 / PC / Mobile）闭环齐备。注：该新设备未绑定房间，`room/room_name` 为空。
 
 ## 二、已在仓库内、**无需外找**（可直接取用/复制）
 2. **B41 模型**：`B41_clip.onnx`、`B41_head.onnx`
