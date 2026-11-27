@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 云端 8443 为自签证书（CN=<server-host>）：信任系统 CA + 内置的服务器证书，
+         以便真机/模拟器直连云端联调。生产可改为正式 CA 证书链后移除此 raw 信任项。 -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/server_crt" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
