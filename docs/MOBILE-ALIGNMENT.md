@@ -64,7 +64,7 @@
 6. **离线演示变体**（`OFFLINE_DEMO=true`，不连后端，使用本地演示数据）：`gradlew.bat assembleDebug -PfjOfflineDemo=true`（生成 applicationId 后缀 `.preview` 的 debug 包）。
 
 ## 五、联调注意
-- **明文/自签证书**：`AndroidManifest.xml` 已设 `usesCleartextTraffic="true"`；云端 8443 为**自签证书**（CN=`<server-host>`），仓库已内置 `app/src/main/res/raw/server_crt.pem` + `res/xml/network_security_config.xml`（system CA + 该证书 trust-anchor），并在 Manifest 用 `android:networkSecurityConfig` 引用——可直接连自签 https。更换服务器/证书时需同步替换 `server_crt.pem`。
+- **明文/自签证书**：`AndroidManifest.xml` 已设 `usesCleartextTraffic="true"`；云端 8443 为**自签证书**（CN=`<server-host>`）。仓库已入库 `res/xml/network_security_config.xml`（system CA + `@raw/server_crt` trust anchor）并在 Manifest 引用；但**真实证书 `res/raw/server_crt.pem` 由 `*.pem` 忽略、不入库**——克隆仓库后需把服务器证书导出到该路径，否则 `@raw/server_crt` 缺失会编译失败；换服务器/证书时同步替换。
 - **WS 鉴权**：走 `/api/v1/ws/stream?token=<AccessJWT>` 的 query 参数（浏览器/WS 不能设 Header），非 Bearer Header。
 - **推送**：FCM 需自备 Firebase 工程；无 Firebase 时使用 `noFcm` 源集（`BackgroundPush` 为空实现，仅用 WS 通知）。
 - **端到端账号**：后端 seed 账号（口令见 `backend/app/seed.py`）。注意 **FAMILY 角色不在 `DEVICE_READ_ROLES`**，家属 App 的 `/devices` 无权限（设备页为空/走缓存快照），实时视频需用 `orgadmin`/`care_staff` 等有设备权限的账号登录验证。
