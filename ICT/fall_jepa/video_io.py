@@ -1,0 +1,149 @@
+from __future__ import annotations
+'视频元数据、批量抽帧、归一化和轻量伪运动状态提取。'
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Sequence
+import cv2
+import numpy as np
+VIDEO_SUFFIXES = {'.mp4', '.avi', '.mov', '.mkv', '.mpg', '.mpeg', '.webm', '.m4v'}
+DECODE_PROTOCOL = 'sequential-prefix-v1'
+
+@dataclass
+class VideoMeta:
+    path: str
+    num_frames: int
+    fps: float
+    width: int
+    height: int
+    decode_protocol: str = ''
+
+def is_video_file(path: str | Path) -> bool:
+    return Path(path).suffix.lower() in VIDEO_SUFFIXES
+
+def list_videos(root: str | Path) -> List[str]:
+    root = Path(root)
+    if root.is_file() and is_video_file(root):
+        return [str(root)]
+    return sorted((str(path) for path in root.rglob('*') if path.is_file() and is_video_file(path)))
+
+def read_video_meta(path: str | Path) -> VideoMeta:
+    capture = cv2.VideoCapture(str(path))
+    num_frames = width = height = 0
+    try:
+        if not capture.isOpened():
+            raise RuntimeError(f'无法打开视频：{path}')
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+        if not np.isfinite(fps) or fps <= 0:
+            raise ValueError(f'视频缺少可信FPS：{path}。请修复时间元数据，不能默认25FPS计算提前量')
+        while True:
+            (ok, frame) = capture.read()
+            if not ok or frame is None or frame.size == 0:
+                break
+            (current_height, current_width) = frame.shape[:2]
+            if num_frames and (current_width, current_height) != (width, height):
+                raise ValueError(f'视频解码分辨率在第{num_frames}帧变化：{path}')
+            (width, height) = (current_width, current_height)
+            num_frames += 1
+    finally:
+        capture.release()
+    if num_frames < 1:
+        raise ValueError(f'视频没有可解码画面：{path}')
+    return VideoMeta(path=str(path), num_frames=num_frames, fps=fps, width=width, height=height, decode_protocol=DECODE_PROTOCOL)
+
+def _convert_frame(frame: np.ndarray, rgb: bool) -> np.ndarray:
+    return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) if rgb else frame
+
+def read_frames(path: str | Path, frame_indices: Sequence[int], *, rgb: bool=True) -> np.ndarray:
+    indices = [int(index) for index in frame_indices]
+    if not indices:
+        raise ValueError('frame_indices 不能为空')
+    if min(indices) < 0:
+        raise ValueError('frame_indices 不能包含负数')
+    unique = sorted(set(indices))
+    frames = dict(zip(unique, iter_selected_frames(path, unique, rgb=rgb)))
+    return np.stack([frames[index] for index in indices], axis=0)
+
+def iter_selected_frames(path: str | Path, frame_indices: Sequence[int], *, rgb: bool=True):
+    indices = [int(x) for x in frame_indices]
+    if not indices or indices != sorted(set(indices)) or indices[0] < 0:
+        raise ValueError('流式选帧需要非空、非负、严格递增索引')
+    capture = cv2.VideoCapture(str(path))
+    try:
+        if not capture.isOpened():
+            raise RuntimeError(f'无法打开视频：{path}')
+        current = 0
+        for target in indices:
+            while current <= target:
+                (ok, frame) = capture.read()
+                if not ok or frame is None or frame.size == 0:
+                    raise RuntimeError(f'视频实际解码在第{current}帧结束，目标帧为{target}：{path}。若源文件已改变，请重新构建该数据集缓存')
+                current += 1
+            yield _convert_frame(frame, rgb)
+    finally:
+        capture.release()
+
+def motion_state_update(frame, min_area_ratio: float=0.001, carry=None):
+    if carry is None:
+        previous = np.array([0.5, 0.5, 0.25, 0.5, 0.5, 0.125], dtype=np.float32)
+        previous_gray = None
+    else:
+        (previous, previous_gray) = carry
+    (height, width) = frame.shape[:2]
+    gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY) if frame.ndim == 3 else frame
+    gray = cv2.GaussianBlur(gray, (5, 5), 0)
+    min_area = max(1, int(height * width * min_area_ratio))
+    if previous_gray is None:
+        return (previous.copy(), (previous, gray))
+    diff = cv2.absdiff(gray, previous_gray)
+    previous_gray = gray
+    (_, mask) = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    mask = cv2.dilate(mask, np.ones((5, 5), np.uint8), iterations=2)
+    (contours, _) = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours = [contour for contour in contours if cv2.contourArea(contour) >= min_area]
+    if contours:
+        (x, y, box_width, box_height) = cv2.boundingRect(max(contours, key=cv2.contourArea))
+        cx = (x + box_width * 0.5) / max(width, 1)
+        cy = (y + box_height * 0.5) / max(height, 1)
+        norm_width = box_width / max(width, 1)
+        norm_height = box_height / max(height, 1)
+        aspect = norm_width / max(norm_height, 1e-06)
+        area = norm_width * norm_height
+        current = np.array([cx, cy, norm_width, norm_height, min(aspect, 4.0) / 4.0, min(area, 1.0)], dtype=np.float32)
+        previous = 0.7 * previous + 0.3 * current
+    return (previous.copy(), (previous, gray))
+
+def estimate_motion_states_iter(frames, min_area_ratio: float=0.001) -> np.ndarray:
+    (states, carry) = ([], None)
+    for frame in frames:
+        (state, carry) = motion_state_update(frame, min_area_ratio, carry)
+        states.append(state)
+    return np.stack(states, axis=0).astype(np.float32)
+
+def estimate_motion_states(frames: np.ndarray, min_area_ratio: float=0.001) -> np.ndarray:
+    if frames.ndim != 4 or len(frames) < 1:
+        raise ValueError('frames应为非空[T,H,W,C]')
+    return estimate_motion_states_iter(iter(frames), min_area_ratio)
+
+def samples_for_inference(path):
+    import math
+    meta = read_video_meta(path)
+    stride = meta.fps / 8.0
+    hi = max(0, meta.num_frames - (int(math.ceil(7 * stride)) + 1))
+    if hi <= 0:
+        starts = [0]
+    else:
+        starts = list(range(0, hi + 1, max(1, round(0.25 * meta.fps))))
+        if starts[-1] != hi:
+            starts.append(hi)
+        if len(starts) > 64:
+            starts = [starts[i] for i in np.linspace(0, len(starts) - 1, 64).astype(int)]
+        starts = sorted(set(starts))
+    (clips, motions) = ([], [])
+    for start in starts:
+        indices = np.rint(start + np.arange(8) * stride).astype(np.int64).clip(0, meta.num_frames - 1)
+        raw = read_frames(path, indices, rgb=True)
+        motions.append(estimate_motion_states(raw, 0.001))
+        clips.append(np.stack([cv2.resize(frame, (224, 224), interpolation=cv2.INTER_AREA).transpose(2, 0, 1) for frame in raw]))
+    times = np.asarray(starts, dtype=np.float32) / meta.fps
+    return {'frames': np.stack(clips), 'history_motion': np.stack(motions), 'clip_time': times, 'video_duration': np.asarray(max(meta.num_frames / meta.fps, 1 / meta.fps), dtype=np.float32), 'temporal_valid': np.asarray(len(starts) >= 3 and times[-1] - times[0] >= 0.75, dtype=bool)}
