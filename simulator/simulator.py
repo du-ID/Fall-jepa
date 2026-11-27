@@ -442,7 +442,9 @@ class EdgeSimulator:
             "device_id": stable_id(f"{room['name']}:device"),
             "camera_id": stable_id(f"{room['name']}:camera"),
             "resident_id": stable_id(f"{room['name']}:resident"),
-            "room_id": stable_id(f"{room['name']}:room"),
+            # room_id 必须与云端 rooms 表一致：main 会尝试用管理账号从 /rooms 拉真实值写入
+            # room['room_id']；拉取失败（离线/无凭证）时回退到确定性 uuid5。
+            "room_id": room.get("room_id") or stable_id(f"{room['name']}:room"),
         }
 
     def heartbeat(self, ids: dict, state: DeviceState) -> None:
@@ -816,6 +818,12 @@ def main() -> int:
         "--mobile-user", default=None, help="同时模拟一个移动端账号接收通知（用户名）"
     )
     parser.add_argument("--mobile-password", default="Demo@12345", help="移动端模拟账号密码")
+    parser.add_argument(
+        "--admin-user", default=None, help="用管理账号从 /rooms 拉取云端真实 room_id（用户名）"
+    )
+    parser.add_argument(
+        "--admin-password", default=None, help="管理账号密码（配合 --admin-user；勿写入公开文档）"
+    )
     parser.add_argument("--mobile-only", action="store_true", help="只运行移动端通知接收，不上报设备数据")
     parser.add_argument(
         "--mobile-auto-click", action="store_true", help="移动端收到通知后自动点击（置 CLICKED 并已读）"
@@ -876,6 +884,31 @@ def main() -> int:
     versions: dict[str, str] = {}
     room_count = args.rooms if args.rooms is not None else args.devices
     rooms = build_rooms(max(1, room_count))
+    # 用管理账号从云端 /rooms 拉取真实 room_id，使事件/告警的房间能正确解析（否则显示「未知房间」）。
+    if args.admin_user and args.admin_password:
+        try:
+            with httpx.Client(timeout=10.0) as admin:
+                login = admin.post(
+                    f"{base_url}/api/v1/auth/login",
+                    json={"username": args.admin_user, "password": args.admin_password},
+                )
+                login.raise_for_status()
+                token = login.json()["data"]["access_token"]
+                resp = admin.get(
+                    f"{base_url}/api/v1/rooms",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                resp.raise_for_status()
+                cloud_rooms = resp.json()["data"]["items"]
+            if cloud_rooms:
+                for i, room in enumerate(rooms):
+                    room["room_id"] = cloud_rooms[i % len(cloud_rooms)]["room_id"]
+                print(
+                    f"  [ROOMS] 已按云端对齐 {len(rooms)} 个房间 room_id（源 {len(cloud_rooms)} 个）",
+                    flush=True,
+                )
+        except Exception as exc:  # noqa: BLE001 - 拉取失败时降级，不阻断模拟
+            print(f"  [ROOMS] 拉取云端 room_id 失败，回退 uuid5：{exc}", flush=True)
     for room in rooms:
         room["residents"] = max(1, args.residents_per_room)
     sim = EdgeSimulator(
