@@ -21,6 +21,7 @@
 | M13 | 应用更新：`GET /app-updates/check`（公开）+ `POST /app-installs`（登录后）；新增 `AppInstallReporter` | Dtos / FallJepaApi / LocalDemoApi / Repository / AppInstallReporter / MainActivity | 4291ffd |
 | M14 | 家属邀请：登录页「凭邀请码注册激活」`POST /auth/register-by-invite`，注册即登录 | Dtos / FallJepaApi / LocalDemoApi / Repository / MainViewModel / LoginScreen / MainActivity | ef53e2a |
 | M11 | 实时视频统一走后端 MJPEG：`POST /devices/{id}/live-sessions` 的 `preview_url` → `VideoSource.Mjpeg`，新增 `MjpegPlayerController` 解码渲染。**原实现误用 `api/v1/live/session?device_id=` 恒 404，已修正为 `api/v1/devices/{deviceId}/live-sessions`** | Dtos / FallJepaApi / VideoSource / LiveSessionCoordinator / LivePlayerController / LiveVideoPanel / MjpegPlayerController | 5f24db9 / 47d125f |
+| M15 | 告警房间显示：`AlarmDto`/`DeviceDto` 增 `room_name`（映射 `Alarm.room`/`Device.room`），列表优先 `alarm.room` 并回退设备房间，修复「未知房间」（含无 event 的 SUSTAINED_RISK） | Dtos.kt / Models.kt / AlertsScreen.kt | 2026-11-27 |
 
 ## 二、改动文件清单（按文件与要点）
 
