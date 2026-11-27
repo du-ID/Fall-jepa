@@ -62,6 +62,7 @@ common/             共享契约（OpenAPI、enums、Python SDK）
 edge/               Edge 边缘端（PySide6 + ONNX，含 design.md / tests）
 pc_manager/         PC 值班台（PySide6，含 installer.iss / mock_cloud）
 mobile/             移动端 Android 源码（Kotlin + Compose，含 docs/、mockcloud/）
+ICT/                Fall-JEPA 算法包源码（fall_jepa + 训练/导出脚本）；B41 模型/权重体积大不入库，需另行提供（见 docs/EDGE-MISSING-FILES.md）
 simulator/          命令行 Edge 模拟器（云上联调/演示用）
 deploy/             Nginx 模板、证书脚本、cloud-up/down、联调校验脚本
 scripts/            CI 与辅助脚本
@@ -82,6 +83,7 @@ DEPLOY-CHECKLIST.md 部署与验收清单（含各云服务验收命令）
 | 命令行 Edge 模拟器 | `simulator/` | `python simulator/simulator.py --keep-alive --host <cloud-host> --port 8000` |
 
 > Windows 桌面端需 Python 3.10+ 与各自 requirements；打包产物在各自 `dist/`（已 gitignore，不入库）。
+> Edge 源码运行依赖 `ICT/` 算法包（`PYTHONPATH=ICT`）与 B41 ONNX 模型；模型/权重体积大未入库，获取与放置方式见 `docs/EDGE-MISSING-FILES.md`。
 > 四端与云端的接口约定见 `To_PC/`、`To_Mobile/`，联调与验收见 `DEPLOY-CHECKLIST.md`。
 
 ## 快速开始（本机 Docker）
