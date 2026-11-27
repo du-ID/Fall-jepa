@@ -38,7 +38,7 @@ class SnapshotPayloadTest {
             savedAt = 1_700_000_000_000,
             residents = listOf(
                 com.falljepa.mobile.network.ResidentDto(
-                    residentId = "r1", name = "张奶奶", room = "B-301",
+                    residentId = "r1", name = "张奶奶", roomId = "B-301",
                 )
             ),
             devices = listOf(
@@ -68,7 +68,7 @@ class SnapshotPayloadTest {
         // The point of caching DTOs: one mapping path, so a cached render cannot drift from
         // a live one.
         val dto = gson.fromJson(
-            """{"alarm_id":"a1","state":"ACKNOWLEDGED","risk":0.72,"risk_level":"WARNING","created_at":5,"updated_at":5}""",
+            """{"alarm_id":"a1","alarm_status":"ACKNOWLEDGED","risk":0.72,"risk_level":"WARNING","created_at":5,"updated_at":5}""",
             com.falljepa.mobile.network.AlarmDto::class.java,
         )
         val model = dto.toModel()

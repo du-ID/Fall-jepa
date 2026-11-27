@@ -29,7 +29,7 @@ class SnapshotStoreTest {
 
     private fun payload(alarmId: String = "a1") = SnapshotStore.Payload(
         savedAt = 1_700_000_000_000,
-        residents = listOf(ResidentDto(residentId = "r1", name = "张奶奶", room = "B-301")),
+        residents = listOf(ResidentDto(residentId = "r1", name = "张奶奶", roomId = "B-301")),
         alarms = listOf(AlarmDto(alarmId = alarmId, state = "NEW", risk = 0.9, riskLevel = "CRITICAL")),
     )
 

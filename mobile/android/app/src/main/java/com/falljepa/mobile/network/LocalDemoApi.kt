@@ -9,16 +9,12 @@ import com.google.gson.reflect.TypeToken
 
 internal object LocalDemoApi : FallJepaApi {
     private val residents = listOf(
-        ResidentDto("demo-resident-1", "张奶奶", age = 82, room = "B-301", careLevel = "HIGH", deviceId = "demo-camera-1"),
-        ResidentDto("demo-resident-2", "李爷爷", age = 79, room = "B-302", careLevel = "MEDIUM", deviceId = "demo-camera-2"),
+        ResidentDto("demo-resident-1", "张奶奶", birthYear = java.time.Year.now().value - 82, roomId = "B-301", careLevel = "HIGH"),
+        ResidentDto("demo-resident-2", "李爷爷", birthYear = java.time.Year.now().value - 79, roomId = "B-302", careLevel = "MEDIUM"),
     )
     private val devices = listOf(
-        DeviceDto("demo-camera-1", "客厅摄像头", "ONLINE", telemetry = TelemetryDto(
-            risk = 0.93, riskLevel = "CRITICAL", fps = 24, modelVersion = "演示", cameraStatus = "OK",
-        )),
-        DeviceDto("demo-camera-2", "卧室摄像头", "ONLINE", telemetry = TelemetryDto(
-            risk = 0.05, riskLevel = "SAFE", fps = 24, modelVersion = "演示", cameraStatus = "OK",
-        )),
+        DeviceDto("demo-camera-1", "客厅摄像头", status = "ONLINE", modelVersion = "演示", risk = 0.93, riskLevel = "CRITICAL", fps = 24.0),
+        DeviceDto("demo-camera-2", "卧室摄像头", status = "ONLINE", modelVersion = "演示", risk = 0.05, riskLevel = "SAFE", fps = 24.0),
     )
     private val session = LoginData(
         "local-demo-session", "local-demo-refresh", 0,
@@ -77,9 +73,9 @@ internal object LocalDemoApi : FallJepaApi {
 
     override suspend fun unregisterPush(tokenId: String): ApiEnvelope<Any> = ok(Unit)
 
-    override suspend fun residents() = ok(residents)
+    override suspend fun residents() = ok(PageDto(items = residents))
 
-    override suspend fun devices() = ok(devices)
+    override suspend fun devices() = ok(PageDto(items = devices))
 
     override suspend fun device(id: String): ApiEnvelope<DeviceDto> =
         devices.firstOrNull { it.deviceId == id }?.let(::ok) ?: fail("NOT_FOUND", "没有这台演示设备")
@@ -90,7 +86,7 @@ internal object LocalDemoApi : FallJepaApi {
     ))
 
     override suspend fun alarms(state: String?) = synchronized(lock) {
-        ok(readAlarms().filter { state == null || it.state == state })
+        ok(PageDto(items = readAlarms().filter { state == null || it.state == state }))
     }
 
     override suspend fun alarm(id: String): ApiEnvelope<AlarmDto> = synchronized(lock) {
@@ -129,12 +125,12 @@ internal object LocalDemoApi : FallJepaApi {
         if (AlarmState.from(current.state) !in allowed) {
             return@synchronized fail("INVALID_ALARM_STATE", "这条演示告警的状态已更新")
         }
-        val updated = change(current).copy(updatedAt = maxOf(System.currentTimeMillis(), current.updatedAt + 1))
+        val updated = change(current).copy(updatedAt = maxOf(System.currentTimeMillis(), (current.updatedAt ?: current.createdAt) + 1))
         saveAlarms(items.map { if (it.alarmId == id) updated else it })
         ok(updated)
     }
 
-    override suspend fun events() = synchronized(lock) { ok(readAlarms().map(::eventFor)) }
+    override suspend fun events() = synchronized(lock) { ok(PageDto(items = readAlarms().map(::eventFor))) }
 
     override suspend fun event(id: String): ApiEnvelope<EventDto> = synchronized(lock) {
         readAlarms().firstOrNull { it.eventId == id }?.let { ok(eventFor(it)) }

@@ -26,7 +26,7 @@ class DtoConversionTest {
               "event_id": "ev-1",
               "resident_id": "res-1",
               "device_id": "dev-1",
-              "state": "ACKNOWLEDGED",
+              "alarm_status": "ACKNOWLEDGED",
               "risk": 0.91,
               "risk_level": "CRITICAL",
               "result": null,
@@ -48,7 +48,7 @@ class DtoConversionTest {
     @Test
     fun `alarm with null optional ids degrades to empty strings, not crashes`() {
         // The push payload is minimal by contract; a partial record must still be renderable.
-        val json = """{"alarm_id":"al-2","state":"NEW","risk":0.5,"created_at":1,"updated_at":1}"""
+        val json = """{"alarm_id":"al-2","alarm_status":"NEW","risk":0.5,"created_at":1,"updated_at":1}"""
         val m = gson.fromJson(json, AlarmDto::class.java).toModel()
 
         assertThat(m.eventId).isEqualTo("")
@@ -136,24 +136,22 @@ class DtoConversionTest {
     @Test
     fun `resident and device keep the fields the alert card needs`() {
         val res = gson.fromJson(
-            """{"resident_id":"r1","name":"张奶奶","room":"B-301","care_level":"HIGH","device_id":"d1"}""",
+            """{"resident_id":"r1","name":"张奶奶","room_id":"B-301","care_level":"HIGH"}""",
             ResidentDto::class.java,
         ).toModel()
         assertThat(res.name).isEqualTo("张奶奶")
         assertThat(res.room).isEqualTo("B-301")
         assertThat(res.careLevel).isEqualTo("HIGH")
 
-        // Device telemetry is nested under `telemetry`, not flattened onto the device.
+        // Device fields are flattened on the device (Section 3.3), not nested under telemetry.
         val dev = gson.fromJson(
             """
             {
               "device_id": "d1",
               "name": "客厅摄像头",
-              "status": "ONLINE",
-              "telemetry": {
-                "model_version": "1.3.0", "risk": 0.42, "risk_level": "WATCH",
-                "fps": 25, "cpu": 42, "gpu": 61, "memory": 38, "camera_status": "OK"
-              }
+              "device_status": "ONLINE",
+              "model_version": "1.3.0", "risk": 0.42, "risk_level": "WATCH",
+              "fps": 25, "cpu_percent": 42, "gpu_percent": 61, "memory_percent": 38
             }
             """.trimIndent(),
             DeviceDto::class.java,
