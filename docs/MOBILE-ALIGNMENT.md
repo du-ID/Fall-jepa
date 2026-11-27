@@ -3,7 +3,7 @@
 > 适用：`mobile/android`（Android / Kotlin + Compose，applicationId `com.falljepa.mobile`，versionName `1.0`）。
 > 背景：mobile 为他人交付模块，契约**以后端为准**；本机无 Android SDK，所有改动仅做静态校验，**必须在 Android Studio 编译后回归**。联调服务器地址在本文档中以 `<server-host>` 代替，勿写死公网 IP。
 
-## 一、已完成对齐项（M1–M14，M11 视频待 SDK）
+## 一、已完成对齐项（M1–M14 全部完成）
 
 | 编号 | 内容 | 主要文件 | 提交 |
 |---|---|---|---|
@@ -20,6 +20,7 @@
 | M4 | 推送 Token 对齐：`POST /push-tokens` + `DELETE /push-tokens/{token_id}`，持久化 token_id | Dtos / FallJepaApi / LocalDemoApi / Repository / BackgroundPush(fcm) | 5526a73 |
 | M13 | 应用更新：`GET /app-updates/check`（公开）+ `POST /app-installs`（登录后）；新增 `AppInstallReporter` | Dtos / FallJepaApi / LocalDemoApi / Repository / AppInstallReporter / MainActivity | 4291ffd |
 | M14 | 家属邀请：登录页「凭邀请码注册激活」`POST /auth/register-by-invite`，注册即登录 | Dtos / FallJepaApi / LocalDemoApi / Repository / MainViewModel / LoginScreen / MainActivity | ef53e2a |
+| M11 | 实时视频统一走后端 MJPEG：`/live/session` 的 `preview_url` → `VideoSource.Mjpeg`，新增 `MjpegPlayerController` 解码渲染 | Dtos / VideoSource / LiveSessionCoordinator / LivePlayerController / LiveVideoPanel / MjpegPlayerController | 5f24db9 |
 
 ## 二、改动文件清单（按文件与要点）
 
@@ -35,10 +36,10 @@
 - `data/AppInstallReporter.kt`（新增）：登录后上报安装（`install_key/os_version/device_model`）、启动检查更新；version 规范化为 `x.y.z`；`MainActivity` 登录后调 `report()`、启动调 `check()`。
 - `network/Dtos.kt` 另含 `AppReleaseDto`/`AppUpdateCheckDto`/`InstallReportRequest`；`FallJepaApi`/`Repository` 另含 `checkAppUpdate`/`reportAppInstall`。
 - `ui/screens/LoginScreen.kt` + `data/MainViewModel.kt`（M14）：登录页「我有邀请码」注册模式；`Repository.registerByInvite`、`vm.registerByInvite` 复用登录的 token 保存。
+- `live/`（M11）：`VideoSource.Mjpeg`；`LiveSessionCoordinator` 优先 `preview_url`；`LiveVideoPanel` 以 `Image` 渲染 MJPEG；新增 `MjpegPlayerController`（OkHttp 读 multipart、FFD8..FFD9 切帧解码）。
 
 ## 三、未完成项
-- **M11**：视频由 WebRTC 切后端 MJPEG（改动大，建议具备 SDK 时改+编译一体推进）。
-
+无 —— M1–M14 已全部完成。
 
 ## 四、编译验证步骤
 
@@ -71,6 +72,7 @@
 本机已安装 Android SDK（`E:\Android\Sdk`：cmdline-tools + platform-tools + platforms;android-34 + build-tools;34.0.0；JDK 21），并完成真实构建验证：
 - `gradlew.bat assembleDebug` → **BUILD SUCCESSFUL**，产物 `app/build/outputs/apk/debug/app-debug.apk`（48MB，含 WebRTC `.so`）。
 - `gradlew.bat testDebugUnitTest` → **BUILD SUCCESSFUL**，37 个单测全部通过。
+- M11 实时视频改用后端 MJPEG（`preview_url` + `MjpegPlayerController`），改动后 `assembleDebug` + `testDebugUnitTest` 再次全绿。
 - 编译中修复：`LocalDemoApi` 的 M1/M2/M5/M6 遗留（demo 旧字段、列表未用 `PageDto` 包装、`updatedAt` 可空），并同步 3 个测试到当前契约（`alarm_status`/`room_id`/`device_status`/`cpu_percent` 等）。
 - `local.properties`（`sdk.dir` + `FJ_CLOUD_BASE`）为本机文件，已 gitignore，不入库。
 - 注：默认无 `google-services.json` 时走 `src/noFcm`，不编译 `src/fcm/BackgroundPush.kt`；验证 FCM 推送需放入 `app/google-services.json`。
