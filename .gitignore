@@ -38,7 +38,8 @@ simulator/live_recordings/
 .screenshots/
 .shots/
 .arts/
-ICT/
+ICT/models/
+ICT/weights/
 *.zip
 .merkle-snapshot.json
 
