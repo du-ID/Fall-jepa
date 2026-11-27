@@ -91,6 +91,7 @@ data class DeviceDto(
     @SerializedName("cpu_percent") val cpu: Double? = null,
     @SerializedName("gpu_percent") val gpu: Double? = null,
     @SerializedName("memory_percent") val memory: Double? = null,
+    @SerializedName("room_name") val roomName: String? = null,
 ) {
     fun toModel() = Device(
         deviceId = deviceId,
@@ -104,6 +105,7 @@ data class DeviceDto(
         gpu = gpu?.toInt(),
         memory = memory?.toInt(),
         cameraStatus = null,
+        room = roomName,
     )
 }
 

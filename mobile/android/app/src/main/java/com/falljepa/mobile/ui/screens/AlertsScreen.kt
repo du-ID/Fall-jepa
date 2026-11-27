@@ -101,7 +101,9 @@ fun AlertsScreen(
             items(open, key = { it.alarmId }) { alarm ->
                 AlertCard(
                     alarm = alarm,
-                    room = alarm.room ?: state.residents.firstOrNull { it.residentId == alarm.residentId }?.room,
+                    room = alarm.room
+                        ?: state.residents.firstOrNull { it.residentId == alarm.residentId }?.room
+                        ?: state.devices.firstOrNull { it.deviceId == alarm.deviceId }?.room,
                     onClick = { onOpenAlarm(alarm.alarmId) },
                     modifier = gutter,
                 )

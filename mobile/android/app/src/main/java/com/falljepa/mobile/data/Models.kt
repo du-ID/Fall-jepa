@@ -56,6 +56,7 @@ data class Device(
     val gpu: Int? = null,
     val memory: Int? = null,
     val cameraStatus: String? = null,
+    val room: String? = null,
 ) {
     val isOnline: Boolean get() = status.equals("ONLINE", ignoreCase = true)
 }
