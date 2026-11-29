@@ -1,8 +1,8 @@
 # 开源交付快照记录
 
-- **生成时间**：2026-11-27
-- **来源**：`git archive HEAD`（截至 `3860642`：`42c4f55` 纳入 `ICT/fall_jepa` 源码、`abbb5a5` 补 README ICT 说明、`8092419` 补 PC 端确认、`3860642` 纳入 audit_logs 迁移脚本，另含 `docs/FCM-REQUIRED-FILES.md`）
-- **产物**：`Fall-JEPA-HEAD-snapshot.zip` —— **8.0 MB / 531 条目**
+- **生成时间**：2026-11-29（刷新；首次生成 2026-11-27）
+- **来源**：`git ls-files`（HEAD `6685f52`；含 `4271c6c` FCM 方案 A 记录、`6685f52` PC GUI 云端复核记录）
+- **产物**：`Fall-JEPA-HEAD-snapshot.zip` —— **8.0 MB / 529 条目（426 文件 + 110 目录）**
   - 存放于本机仓库外（如 `E:\Android\deliver\`），**不入 git**。
 - **剔除内部文档**：`HANDOVER.md`、`Fall-JEPA_B角色完整工作清单_v1.0.md`
 - **未纳入（由 `.gitignore` 排除）**：`ICT/models/*.onnx`、`ICT/weights/*.pt`、`edge/dist`、`edge/.build`、`connection.cloud.json`、`*.pem`、`*.key`、`local.properties`、`*.zip`、`.shots/` 等
