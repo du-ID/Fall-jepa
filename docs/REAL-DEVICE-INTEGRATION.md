@@ -115,7 +115,7 @@ python -m edge
 | 列表 | 住户/设备/告警/事件按 `data.items` 解析并展示 |
 | 告警处置 | `assign → acknowledge → in_progress → resolve` |
 | 通知 | 站内通知列表/未读数正常 |
-| 实时视频 | 当前 App 走 WebRTC，后端仅 MJPEG（**M11 未完成时此项不可用**） |
+| 实时视频 | App 已统一走后端 MJPEG：`POST /devices/{id}/live-sessions` 的 `preview_url` → `MjpegPlayerController` 渲染（M11 已完成，原 WebRTC 信令实现已废弃） |
 
 ---
 
