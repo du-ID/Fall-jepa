@@ -3,6 +3,15 @@
 > 目的：接入真实 FCM（Firebase Cloud Messaging）让 Android 真机在后台/锁屏收到告警推送。
 > 现状：当前**未启用**——缺 `google-services.json`（客户端走 `src/noFcm`）且后端 push provider 为 mock。服务器地址用 `<server-host>`，口令见 `backend/app/seed.py`。
 
+## 零、当前核查状态（2026-11-27，两路独立查询结论一致 + 服务器实测）
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 手机端 `google-services.json` | **未找到** | 需 Firebase 项目管理员下载包名 `com.falljepa.mobile` 的配置 |
+| Firebase 服务账号私钥 JSON | **未配置** | 服务器 `.env.docker` 中 `FCM_PROJECT_ID/CLIENT_EMAIL/PRIVATE_KEY` 均缺失（grep 计数 0） |
+| 服务器 `backend/.env.docker` 的 `PUSH_PROVIDER` | **mock**（已实测） | 容器 env 亦为 `mock`，未切 `fcm` |
+| Firebase 启用 Cloud Messaging | **未核实** | 需在 Firebase 控制台确认 |
+| Android 通知权限 | **已有** | 代码含权限声明 + 登录后授权引导 |
+
 ## 一、客户端（Android App）必需
 1. **`google-services.json`**
    - 来源：Firebase 控制台 → 项目 → 添加 **Android** 应用（包名 **`com.falljepa.mobile`**）→ 下载。
