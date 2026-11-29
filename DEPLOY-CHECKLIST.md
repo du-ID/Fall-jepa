@@ -326,3 +326,35 @@ docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/verify-edge.py
 ```
 
 全部通过即代表：**云上部署 + RDS/Redis/OBS/SMN 华为云服务 + 可视化 Demo + 实时预览/录像闭环** 均已就绪。
+---
+
+## 12. 演示前 / 演示后：在线设备与数据复位
+
+演示需要「在线设备」非 0 时启动模拟 Edge（`cloud-up.sh` 已包含这一步）：
+
+```bash
+sh deploy/cloud-up.sh
+docker ps --format '{{.Names}} {{.Status}}'   # 确认 falljepa-edge Up
+```
+
+⚠️ 模拟 Edge 每几秒产生一次 `[EVENT]`：实测挂 5 分钟即新增约 **39 条告警 / 256 条事件 / 2500 条遥测与风险采样**。因此**演示要限时，看完立即停**：
+
+```bash
+docker stop falljepa-edge
+```
+
+复位到干净基线（保留 seed 结构、历史告警、审计记录与设备接入）：
+
+```bash
+# 只读预览：先看待删行数，不修改
+docker cp /opt/falljepa/demo-plan-today.py falljepa-cloud:/app/demo-plan-today.py
+docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/demo-plan-today.py
+
+# 执行清理（默认 dry-run，加 --apply 才删）
+docker cp /opt/falljepa/demo-clean-today.py falljepa-cloud:/app/demo-clean-today.py
+docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/demo-clean-today.py --apply
+```
+
+两个脚本以「**今天 00:00（+08:00）**」为界，只删当天产生的告警/事件/录像/通知/审计/采样，不会动 seed 结构、历史演示体量、迁移的 audit_logs 与设备接入关系。`--apply` 建议由人工在服务器执行（`demo-clean-today.py` 不带参数即 dry-run，可先看数）。
+
+> 若 `demo-plan-today.py` 报 `connection to server at "172.31.x.x", port 5432 failed: server closed the connection unexpectedly` 或 `No route to host`，说明 **RDS 实例未运行/网络不可达**，先到控制台确认实例状态为「运行中」，再重试。

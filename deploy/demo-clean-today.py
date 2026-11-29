@@ -1,4 +1,4 @@
-"""只清理 2026-11-29（+08:00）之后产生的复验数据，保留历史演示体量与设备接入。
+"""只清理今天（+08:00 零点之后）产生的复验数据，保留历史演示体量与设备接入。
 
 默认 dry-run 只打印将删除的行数；加 --apply 才执行。
 容器内运行：
@@ -7,14 +7,16 @@
     docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/demo-clean-today.py --apply
 """
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
 from app.db import SessionLocal
 
 APPLY = "--apply" in sys.argv
-CUT_DT = datetime(2026, 11, 28, 16, 0, tzinfo=timezone.utc)
+TZ = timezone(timedelta(hours=8))
+_NOW = datetime.now(TZ)
+CUT_DT = datetime(_NOW.year, _NOW.month, _NOW.day, tzinfo=TZ).astimezone(timezone.utc)
 CUT_MS = int(CUT_DT.timestamp() * 1000)
 
 # (表名, 条件, 参数类型)：按外键依赖顺序，先子表

@@ -1,11 +1,13 @@
-"""只读：预览 11-29 复验数据的待删除行数，绝不修改。"""
-from datetime import datetime, timezone
+"""只读：预览今天（+08:00 零点之后）产生数据的待删除行数，绝不修改。"""
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
 from app.db import SessionLocal
 
-CUT_DT = datetime(2026, 11, 28, 16, 0, tzinfo=timezone.utc)
+TZ = timezone(timedelta(hours=8))
+_NOW = datetime.now(TZ)
+CUT_DT = datetime(_NOW.year, _NOW.month, _NOW.day, tzinfo=TZ).astimezone(timezone.utc)
 CUT_MS = int(CUT_DT.timestamp() * 1000)
 
 STEPS = [
