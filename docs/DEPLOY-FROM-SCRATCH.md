@@ -15,7 +15,7 @@
 | `Fall-JEPA-deploy-apk-<date>.zip` | `app-debug.apk`（50MB） | ~49 MB | 演示 Android 端需要；也可用 Android Studio 自行构建 |
 | `Fall-JEPA-deploy-clients-<date>.zip` | `pc_manager/dist`（1.2.0 / 1.3.0 的 exe 与 Setup 安装包）+ `edge/dist/Fall-JEPA-Edge`（PyInstaller 旧包） | ~625 MB | 想**免构建直接双击**客户端时需要；Edge 仍建议用源码方式（见 7.3） |
 
-> 也可直接用 `git clone https://github.com/du-ID/Fall-JEPA.git` 取 core 内容，等价。
+> 也可直接用 `git clone https://github.com/du-ID/Fall-jepa.git` 取 core 内容，等价。
 
 ---
 
