@@ -2,7 +2,7 @@
 
 - **生成时间**：2026-11-29（刷新；首次生成 2026-11-27）
 - **来源**：`git ls-files`（2026-11-29 最新工作树；含 FCM 方案 A 记录、PC GUI 云端复核记录、Edge 上传 CA 修复、演示前后复位脚本）
-- **产物**：`Fall-JEPA-HEAD-snapshot.zip` —— **8.0 MB / 531 条目（428 文件 + 110 目录）**
+- **产物**：`Fall-JEPA-HEAD-snapshot.zip` —— **8.0 MB / 530 条目（427 文件 + 110 目录）**
   - 存放于本机仓库外（如 `E:\Android\deliver\`），**不入 git**。
 - **内部文档**（不随仓库发布）：`HANDOVER.md` 已于 2026-11-29 从仓库移除（历史提交仍可查）；`Fall-JEPA_B角色完整工作清单_v1.0.md` 从未入库
 - **未纳入（由 `.gitignore` 排除）**：`ICT/models/*.onnx`、`ICT/weights/*.pt`、`edge/dist`、`edge/.build`、`connection.cloud.json`、`*.pem`、`*.key`、`local.properties`、`*.zip`、`.shots/` 等
