@@ -3,6 +3,8 @@
 > 目的：接入真实 FCM（Firebase Cloud Messaging）让 Android 真机在后台/锁屏收到告警推送。
 > 现状：当前**未启用**——缺 `google-services.json`（客户端走 `src/noFcm`）且后端 push provider 为 mock。服务器地址用 `<server-host>`，口令见 `backend/app/seed.py`。
 
+> **决策（2026-11-29）：采用方案 A** —— 获取不到 Firebase，保持 `PUSH_PROVIDER=mock` + 客户端 `src/noFcm`，演示依赖 **App 内 WebSocket 实时弹窗**（`/api/v1/ws/stream`，顶部「已连接」），**暂不接真实 FCM**。本清单保留，供以后若拿到 Firebase 时按步骤接入。
+
 ## 零、当前核查状态（2026-11-27，两路独立查询结论一致 + 服务器实测）
 | 项 | 状态 | 说明 |
 |---|---|---|
