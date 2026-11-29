@@ -120,12 +120,16 @@ docker compose ps                     # 期望 falljepa-cloud / falljepa-mqtt / 
 
 ```bash
 curl -k https://127.0.0.1:8443/health          # → 200
-docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/backend/../../deploy/verify-cloud-services.py 2>/dev/null || \
-  docker exec falljepa-cloud python /app/verify-cloud-services.py
+
+# 校验脚本都在容器内跑：先拷进容器，再带 PYTHONPATH 执行
+for f in verify-cloud-services verify-obs verify-smn verify-recording-e2e verify-edge; do
+  docker cp deploy/$f.py falljepa-cloud:/app/$f.py
+  docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/$f.py
+done
 ```
 
-> `deploy/*.py` 是**容器内**运行的校验脚本，习惯做法是先 `docker cp deploy/xxx.py falljepa-cloud:/app/xxx.py` 再 `docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/xxx.py`。
-> 依次跑：`verify-cloud-services.py`（全通过）→ `verify-obs.py`（OBS_OK）→ `verify-smn.py`（SMN_OK）→ `verify-recording-e2e.py`（RECORDING_E2E_OK）→ `verify-edge.py`（EDGE_E2E_OK）。
+预期依次看到：全部通过 → `OBS_OK` → `SMN_OK` → `RECORDING_E2E_OK` → `EDGE_E2E_OK`。
+（`verify-smn.py` 需要 SMN 已配置并绑定邮箱；未配置可跳过。）
 
 演示数据复位与"在线设备"开关见 `DEPLOY-CHECKLIST.md` **第 12 节**。
 
