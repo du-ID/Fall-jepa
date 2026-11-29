@@ -14,6 +14,8 @@
 ### 2. 源码 Edge 实机上线（2026-11-27 实测通过）
 - 环境：`edge/.venv`（Python 3.13，装 `edge/requirements.txt`）。
 - **坑：`opencv-python-headless` 最新 5.x 移除了 `cv2.HOGDescriptor`**（`edge/vision.py:146` 需要），启动报 `AttributeError`；需装 **OpenCV 4.x**：`pip install "opencv-python-headless>=4.10,<5"`。
+- **坑：录像上传的 HTTPS 走 `urllib`，只认系统根证书**（`edge/cloud.py` 的 `_open_https`），不会读 `REQUESTS_CA_BUNDLE`。云端 8443 是自签证书 → 事件/告警能到（MQTT），但录像一到 OBS 就 `OBS sync pending (RuntimeError)`。已修：`_trusted_context()` 在系统根之外**追加**加载 `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE` 指定的 CA（不能替换系统根，否则真正走 OBS 公网证书的 PUT 会失败）。
+- **坑：`INGEST_AUTH_TOKEN` 取回时勿带换行**。用 `ssh -tt ... | tr -d '\r'` 会把 `Connection to <host> closed.` 一并写进变量，token 尾部混入文本 → 请求头非法，报 `OBS sync pending (ValueError)`；取值后按 64 位十六进制截取。
 - 启动（源码，headless）：
   ```bash
   PYTHONPATH=ICT REQUESTS_CA_BUNDLE=<导出的CA.crt> INGEST_AUTH_TOKEN=<env> \
@@ -31,6 +33,7 @@
 - **PC GUI 可视化复核（2026-11-29）**：在值班台图形界面「切换连接 → 数据来源：真实联通 · Cloud」登录 `orgadmin` 后，顶部显示「● 真实联通 · Cloud / 实时连接」，值班总览为 **活跃告警 684、在线设备 4/6**；进入「告警中心」按设备号搜索 `6c985da1` 命中 **2 条**（`11-27 17:01:52`、`11-27 17:03:07`，高危 / 待分派 / 未接手）→ 实机告警在 **PC GUI 界面内直接可见**，不再只是脚本结论。
   - 注意 1：启动 GUI 的进程必须带 `FALLJEPA_PC_INSECURE_TLS=1`，否则登录报「云端 TLS 验证失败（TLS_ERROR）」（自签证书）。
   - 注意 2：实机设备未绑定房间，搜索框按 `Room104` 搜不到；应按**设备号**或**告警编号**检索。
+- **活的联调复验（2026-11-29）**：重启本机源码 Edge（跌倒视频）后，边缘日志逐条 `Local critical event`，云端活跃告警由 684 → 691，值班总览「待处置队列」实时出现 `6c985da1` 的新告警（19:40–19:43），设备管理页「Edge 实机 Room104 B」为 **在线 · model 1.0.0**，房间卡显示「安全 8%」；本地 `events` 表 `media_synced=0` 计数归零 → 录像上传链路同样打通。
 
 ## 二、已在仓库内、**无需外找**（可直接取用/复制）
 2. **B41 模型**：`B41_clip.onnx`、`B41_head.onnx`

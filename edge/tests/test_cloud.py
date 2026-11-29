@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 from pathlib import Path
 from queue import Queue
 import shutil
 import socket
+import ssl
 import subprocess
 import tempfile
 from threading import Lock
@@ -20,7 +22,7 @@ import paho.mqtt.client as mqtt
 
 from edge.cloud import (
     CloudBridge, HttpsUploadFinalizer, HttpsUploadTargetProvider, MqttConfig,
-    ObsUploader, envelope, topic_for, validate_message,
+    ObsUploader, _trusted_context, envelope, topic_for, validate_message,
 )
 from edge.mock_cloud import MockCloud
 
@@ -98,6 +100,26 @@ class CloudContractTests(unittest.TestCase):
         self.assertEqual(seen[1][2]["content-length"], "14")
         self.assertEqual(seen[2][3], {"device_id": "edge-1", "size_bytes": 14})
         self.assertTrue(seen[2][1].endswith(f"/api/v1/recordings/{recording_id}/complete"))
+
+    def test_https_open_adds_custom_ca_on_top_of_system_roots(self):
+        context = unittest.mock.Mock()
+        with patch.dict(os.environ, {"REQUESTS_CA_BUNDLE": "/tmp/ca.crt"}), patch(
+            "edge.cloud.ssl.create_default_context", return_value=context,
+        ):
+            self.assertIs(_trusted_context(), context)
+        context.load_verify_locations.assert_called_once_with(cafile="/tmp/ca.crt")
+
+    def test_https_open_ignores_unusable_ca_bundle(self):
+        context = unittest.mock.Mock()
+        context.load_verify_locations.side_effect = ssl.SSLError("bad bundle")
+        with patch.dict(os.environ, {"SSL_CERT_FILE": "/tmp/ca.crt"}), patch(
+            "edge.cloud.ssl.create_default_context", return_value=context,
+        ):
+            self.assertIsNone(_trusted_context())
+
+    def test_https_open_uses_default_verification_without_ca_bundle(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(_trusted_context())
 
 
 @unittest.skipIf(Broker is None, "install amqtt==0.11.3 to run the MQTT loopback")

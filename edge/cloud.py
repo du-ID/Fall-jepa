@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -14,7 +15,7 @@ from time import time_ns
 from typing import Callable, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from uuid import uuid4
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
@@ -310,9 +311,26 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _open_https(request: Request, timeout: int):
+def _trusted_context():
+    ca_file = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("SSL_CERT_FILE") or ""
+    if not ca_file:
+        return None
+    context = ssl.create_default_context()
     try:
-        return build_opener(_NoRedirect).open(request, timeout=timeout)
+        context.load_verify_locations(cafile=ca_file)
+    except (OSError, ssl.SSLError):
+        LOG.warning("CA bundle %s is unusable", ca_file)
+        return None
+    return context
+
+
+def _open_https(request: Request, timeout: int):
+    context = _trusted_context()
+    handlers = [_NoRedirect]
+    if context is not None:
+        handlers.append(HTTPSHandler(context=context))
+    try:
+        return build_opener(*handlers).open(request, timeout=timeout)
     except HTTPError as error:
         error.close()
         raise RuntimeError(f"{request.method} failed with HTTP {error.code}") from None
