@@ -1,7 +1,7 @@
 # 开源交付快照记录
 
 - **生成时间**：2026-11-29（刷新；首次生成 2026-11-27）
-- **来源**：`git ls-files`（HEAD `6685f52`；含 `4271c6c` FCM 方案 A 记录、`6685f52` PC GUI 云端复核记录）
+- **来源**：`git ls-files`（2026-11-29 最新工作树；含 FCM 方案 A 记录、PC GUI 云端复核记录）
 - **产物**：`Fall-JEPA-HEAD-snapshot.zip` —— **8.0 MB / 529 条目（426 文件 + 110 目录）**
   - 存放于本机仓库外（如 `E:\Android\deliver\`），**不入 git**。
 - **剔除内部文档**：`HANDOVER.md`、`Fall-JEPA_B角色完整工作清单_v1.0.md`
