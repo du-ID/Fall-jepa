@@ -13,8 +13,9 @@
 | `Fall-JEPA-deploy-core-<date>.zip` | 全部源码（backend / edge / pc_manager / mobile / common / deploy / docs）+ 配置模板 + 校验清单 | ~8 MB | **必须** |
 | `Fall-JEPA-deploy-models-<date>.zip` | `ICT/models/*.onnx`（B41_clip 75MB + B41_head 6.5MB）+ `ICT/weights/B41_head.pt`（81MB） | ~171 MB | 仅**源码跑 Edge** 需要；纯云端部署不需要 |
 | `Fall-JEPA-deploy-apk-<date>.zip` | `app-debug.apk`（50MB） | ~49 MB | 演示 Android 端需要；也可用 Android Studio 自行构建 |
+| `Fall-JEPA-deploy-clients-<date>.zip` | `pc_manager/dist`（1.2.0 / 1.3.0 的 exe 与 Setup 安装包）+ `edge/dist/Fall-JEPA-Edge`（PyInstaller 旧包） | ~625 MB | 想**免构建直接双击**客户端时需要；Edge 仍建议用源码方式（见 7.3） |
 
-> 也可直接用 `git clone https://github.com/du-ID/Fall-jepa.git` 取 core 内容，等价。
+> 也可直接用 `git clone https://github.com/du-ID/Fall-JEPA.git` 取 core 内容，等价。
 
 ---
 
@@ -136,6 +137,15 @@ done
 ---
 
 ## 7. 各客户端指向新环境
+
+### 7.0 免构建：直接用打包好的客户端
+
+| 产物 | 位置（clients 包内） | 用法 |
+|---|---|---|
+| PC 值班台 | `pc_manager/dist/1.3.0/Fall-JEPA-Manager.exe` | 双击运行；自签证书需先设环境变量 `FALLJEPA_PC_INSECURE_TLS=1` |
+| PC 安装包 | `pc_manager/dist/1.3.0/Fall-JEPA-Manager-Setup.exe` | 安装后从开始菜单启动 |
+| Edge（旧包） | `edge/dist/Fall-JEPA-Edge/Fall-JEPA-Edge.exe` | ⚠️ 该 dist 未随源码重打包，telemetry 字段仍是旧的 `cpu/memory/gpu`，会被云端 422 拒绝 → **Edge 请用 7.3 源码方式** |
+| Android | `apk` 包内 `app-debug.apk` | `adb install -r app-debug.apk` |
 
 ### 7.1 PC 值班台
 

@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = Path("E:/Android/deliver/bundles")
 MODEL_FILES = ["ICT/models/B41_clip.onnx", "ICT/models/B41_head.onnx", "ICT/weights/B41_head.pt"]
+DIST_ROOTS = ["pc_manager/dist", "edge/dist"]
 APK_FILE = "mobile/android/app/build/outputs/apk/debug/app-debug.apk"
 
 
@@ -78,6 +79,23 @@ def build_zip(out: Path, head: str, stamp: str, files: list[str], extra: dict[st
         return len(zf.namelist()), dirs
 
 
+def build_tree_zip(out: Path, head: str, stamp: str, roots: list[str], level: int = 6) -> int:
+    entries = []
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=level) as zf:
+        for root in roots:
+            for path in sorted((ROOT / root).rglob("*")):
+                if not path.is_file():
+                    continue
+                arcname = path.relative_to(ROOT).as_posix()
+                zf.write(path, arcname)
+                entries.append((sha256_of(path), arcname, path.stat().st_size))
+        manifest = out.with_suffix(".MANIFEST.txt")
+        write_manifest(manifest, head, stamp, entries)
+        zf.write(manifest, "MANIFEST.txt")
+    with zipfile.ZipFile(out) as zf:
+        return len(zf.namelist())
+
+
 def report(label: str, path: Path, count: int, dirs: int) -> None:
     print(f"{label:8s} {path.name:52s} entries={count:4d} dirs={dirs:3d} size={path.stat().st_size / 1048576:.1f}MB")
 
@@ -87,6 +105,7 @@ def main() -> None:
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="输出目录（仓库外）")
     parser.add_argument("--models", action="store_true", help="额外打包 ICT 模型与权重（约 171MB）")
     parser.add_argument("--apk", action="store_true", help="额外打包 Android 调试 APK")
+    parser.add_argument("--dist", action="store_true", help="额外打包 PC/Edge 客户端 dist 产物（约 850MB）")
     parser.add_argument("--skip-core", action="store_true", help="跳过 core 包，只出 models/apk")
     args = parser.parse_args()
 
@@ -116,6 +135,14 @@ def main() -> None:
         path = out_dir / f"Fall-JEPA-deploy-apk-{stamp}.zip"
         count, dirs = build_zip(path, head, stamp, [], {"app-debug.apk": apk})
         report("apk", path, count, dirs)
+
+    if args.dist:
+        missing = [root for root in DIST_ROOTS if not (ROOT / root).is_dir()]
+        if missing:
+            raise SystemExit(f"缺少客户端产物目录：{', '.join(missing)}")
+        path = out_dir / f"Fall-JEPA-deploy-clients-{stamp}.zip"
+        count = build_tree_zip(path, head, stamp, DIST_ROOTS)
+        report("clients", path, count, 0)
 
 
 if __name__ == "__main__":
