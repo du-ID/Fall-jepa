@@ -197,6 +197,100 @@ def alarm_rule_dialog(parent, rule=None):
     return result.get("payload") if accepted else None
 
 
+def app_release_dialog(parent):
+    """Register a new app release. Returns the payload dict, or None when cancelled."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("注册 App 版本")
+    dialog.setMinimumWidth(520)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(22, 20, 22, 20)
+    layout.addWidget(label("注册 App 版本", "section"))
+    hint = label("登记后为草稿（DRAFT），需再执行「发布」客户端才会拿到更新；版本号形如 1.2.0，sha256 为 64 位十六进制。", "muted")
+    hint.setWordWrap(True)
+    layout.addWidget(hint)
+    form = QFormLayout()
+
+    platform = QComboBox()
+    platform.addItems(["ANDROID", "IOS", "HARMONYOS"])
+    channel = QComboBox()
+    channel.addItems(["STABLE", "BETA"])
+    version = QLineEdit("1.0.0")
+    build = QLineEdit("1")
+    artifact = QLineEdit("")
+    digest = QLineEdit("")
+    size = QLineEdit("")
+    min_supported = QLineEdit("")
+    min_os = QLineEdit("")
+    force = QComboBox()
+    force.addItems(["否", "是"])
+    notes = QLineEdit("")
+
+    entries = {
+        "platform": FormField(form, "平台", platform),
+        "channel": FormField(form, "渠道", channel),
+        "version": FormField(form, "版本号", version, hint="x.y.z，例如 1.0.1"),
+        "build_number": FormField(form, "构建号", build),
+        "artifact_url": FormField(form, "下载地址", artifact, hint="APK 的 HTTPS 下载地址"),
+        "sha256": FormField(form, "SHA256", digest, hint="64 位十六进制，用于校验下载"),
+        "size_bytes": FormField(form, "字节大小", size),
+        "min_supported_version": FormField(form, "最低支持版本（可空）", min_supported),
+        "min_os_version": FormField(form, "最低系统版本（可空）", min_os),
+        "force_update": FormField(form, "强制更新", force),
+        "release_notes": FormField(form, "更新说明（可空）", notes),
+    }
+    layout.addLayout(form)
+    result = {}
+
+    def accept():
+        payload = {}
+        if not artifact.text().strip():
+            entries["artifact_url"].set_error("请填写下载地址")
+            return
+        if len(digest.text().strip()) != 64 or any(c not in "0123456789abcdefABCDEF" for c in digest.text().strip()):
+            entries["sha256"].set_error("SHA256 需为 64 位十六进制")
+            return
+        try:
+            build_number = int(build.text().strip())
+            size_bytes = int(size.text().strip())
+        except ValueError:
+            entries["build_number"].set_error("构建号与字节大小需为整数")
+            return
+        if build_number < 1 or size_bytes < 1:
+            entries["build_number"].set_error("构建号与字节大小需为正整数")
+            return
+        parts = version.text().strip().split(".")
+        if len(parts) != 3 or not all(p.isdigit() for p in parts):
+            entries["version"].set_error("版本号需为 x.y.z")
+            return
+        payload.update(
+            platform=platform.currentText(),
+            channel=channel.currentText(),
+            version=version.text().strip(),
+            build_number=build_number,
+            artifact_url=artifact.text().strip(),
+            sha256=digest.text().strip().lower(),
+            size_bytes=size_bytes,
+            release_notes=notes.text().strip() or None,
+            force_update=force.currentText() == "是",
+            min_supported_version=min_supported.text().strip() or None,
+            min_os_version=min_os.text().strip() or None,
+        )
+        result["payload"] = payload
+        dialog.accept()
+
+    controls = QHBoxLayout()
+    controls.addStretch()
+    controls.addWidget(button("取消", dialog.reject))
+    primary = button("注册", accept, primary=True)
+    primary.setDefault(True)
+    controls.addWidget(primary)
+    layout.addLayout(controls)
+
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    dialog.deleteLater()
+    return result.get("payload") if accepted else None
+
+
 class ConnectionDialog(QDialog):
     def __init__(self, window, config, load_error, *, prefer_cloud=False, prefer_mode=None,
                  relay=None, relay_error=None, required=True, notice=""):

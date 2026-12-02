@@ -9,7 +9,7 @@ from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal, 
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtNetwork import QNetworkAccessManager
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFrame, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+    QApplication, QDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QListWidget, QListWidgetItem,
     QMessageBox, QProgressBar, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -18,7 +18,7 @@ from pc_manager.client import ApiError, CloudClient, ConnectionConfig, PcControl
 from pc_manager.mock_cloud import start_mock
 from pc_manager.mock_data import TEMPORARY_PASSWORD, TEMPORARY_USERNAME
 
-from .dialogs import ConnectionDialog, EventDialog, alarm_rule_dialog, form_dialog, resolution
+from .dialogs import ConnectionDialog, EventDialog, alarm_rule_dialog, app_release_dialog, form_dialog, resolution
 from .notifications import AlarmNotifications, NotificationsDialog
 from .pages import Pages
 from .widgets import ADMINS, DEVICE, OPERATORS, ROLE, button, combo, label, local_time, panel, pct
@@ -141,7 +141,7 @@ class Window(QFrame):
         for group, items in (
             ("值班", (("dashboard", "值班总览"), ("live", "实时监控"), ("rooms", "多画面"), ("alarms", "告警中心"), ("board", "处置看板"), ("history", "事件历史"))),
             ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("reports", "报告中心"))),
-            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
+            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("app_releases", "App 版本"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
         ):
             caption = label(group, "eyebrow")
             caption.setContentsMargins(10, 6, 0, 2)
@@ -960,6 +960,81 @@ class Window(QFrame):
         self.pages.audit_total = data.get("total") or 0
         self.pages.render_audit()
         self.inform(f"已加载审计日志 {len(self.pages.audit_rows)} 条。")
+
+    def load_app_releases(self):
+        controller = self.require_cloud()
+        if not controller:
+            self.inform("请先连接 Cloud。")
+            return
+        self.run(lambda: controller.cloud.app_releases(), self._releases_loaded)
+
+    def _releases_loaded(self, data):
+        self.pages.app_release_rows = data.get("items") or []
+        self.pages.app_release_total = data.get("total") or 0
+        self.pages.render_app_releases()
+        self.inform(f"已加载版本 {len(self.pages.app_release_rows)} 条。")
+
+    def _selected_release(self):
+        release_id = self.pages.tables["app_releases"].current_id()
+        return next(
+            (row for row in getattr(self.pages, "app_release_rows", [])
+             if row.get("app_release_id") == release_id),
+            None,
+        )
+
+    def register_app_release(self):
+        controller = self.require_cloud()
+        if not controller or self.role != "SYSTEM_ADMIN":
+            self.inform("仅系统管理员可注册版本。")
+            return
+        payload = app_release_dialog(self)
+        if not payload:
+            return
+        self.run(
+            lambda: controller.cloud.register_app_release(payload),
+            lambda _: (self.inform("版本已登记（草稿），可继续发布。"), self.load_app_releases()),
+        )
+
+    def publish_app_release(self):
+        controller = self.require_cloud()
+        release = self._selected_release()
+        if not controller or self.role != "SYSTEM_ADMIN" or not release:
+            self.inform("请选择版本并使用系统管理员账号。")
+            return
+        percent, confirmed = QInputDialog.getInt(
+            self, "发布版本", f"灰度比例（0–100）：{release.get('version')}", 100, 0, 100,
+        )
+        if not confirmed:
+            return
+        self.run(
+            lambda: controller.cloud.publish_app_release(release["app_release_id"], {"rollout_percent": percent}),
+            lambda _: (self.inform(f"已发布（灰度 {percent}%）。"), self.load_app_releases()),
+        )
+
+    def withdraw_app_release(self):
+        controller = self.require_cloud()
+        release = self._selected_release()
+        if not controller or self.role != "SYSTEM_ADMIN" or not release:
+            self.inform("请选择版本并使用系统管理员账号。")
+            return
+        answer = QMessageBox.question(self, "下线版本", f"确认下线 {release.get('version')}？")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.run(
+            lambda: controller.cloud.withdraw_app_release(release["app_release_id"]),
+            lambda _: (self.inform("已下线。"), self.load_app_releases()),
+        )
+
+    def remind_app_release(self):
+        controller = self.require_cloud()
+        release = self._selected_release()
+        if not controller or self.role != "SYSTEM_ADMIN" or not release:
+            self.inform("请选择版本并使用系统管理员账号。")
+            return
+        self.run(
+            lambda: controller.cloud.remind_app_release(release["app_release_id"]),
+            lambda _: self.inform("已向待更新用户发送提醒。"),
+        )
 
     def diagnose(self):
         controller = self.require_cloud()

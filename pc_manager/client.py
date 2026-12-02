@@ -523,6 +523,25 @@ class CloudClient:
             query["result"] = result
         return self._request("GET", f"/audit-logs?{urlencode(query)}")
 
+    def app_releases(self, *, page=1, page_size=100):
+        query = urlencode({"page": page, "page_size": page_size})
+        return self._request("GET", f"/app-releases?{query}")
+
+    def register_app_release(self, payload):
+        return self._request("POST", "/app-releases", payload)
+
+    def publish_app_release(self, release_id, payload):
+        path = self._entity_path("app-releases", release_id) + "/publish"
+        return self._request("POST", path, payload)
+
+    def withdraw_app_release(self, release_id):
+        path = self._entity_path("app-releases", release_id) + "/withdraw"
+        return self._request("POST", path, {})
+
+    def remind_app_release(self, release_id):
+        path = self._entity_path("app-releases", release_id) + "/remind"
+        return self._request("POST", path, {})
+
     @staticmethod
     def _check_enrollment_metadata(data):
         required_text = ("enrollment_id", "organization_id", "name")

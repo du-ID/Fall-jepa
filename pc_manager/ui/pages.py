@@ -49,6 +49,8 @@ class Pages:
         self.selected_alarm = None
         self.audit_rows = []
         self.audit_total = 0
+        self.app_release_rows = []
+        self.app_release_total = 0
         self.dashboard_signature = None
         self.table_signatures = {}
         self.rooms_signatures = {}
@@ -85,6 +87,7 @@ class Pages:
         self.make_models()
         self.make_alarm_rules()
         self.make_audit()
+        self.make_app_releases()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -297,7 +300,7 @@ class Pages:
         name = {
             "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
-            "alarm_rules": "告警规则", "audit": "审计日志",
+            "alarm_rules": "告警规则", "audit": "审计日志", "app_releases": "App 版本",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -445,6 +448,55 @@ class Pages:
             f"共 {self.audit_total} 条，显示最近 {len(self.audit_rows)} 条。" if self.audit_rows else "尚未加载。"
         )
 
+    def make_app_releases(self):
+        layout = self.add("app_releases", "App 版本", "注册、发布与下线移动端版本；发布后客户端启动时自动检查更新。注册与发布仅系统管理员可操作。")
+        bar = QHBoxLayout()
+        self.release_register = button("注册版本", self.window.register_app_release, primary=True)
+        self.release_publish = button("发布", self.window.publish_app_release)
+        self.release_withdraw = button("下线", self.window.withdraw_app_release)
+        self.release_remind = button("提醒更新", self.window.remind_app_release)
+        self.release_load = button("刷新", self.window.load_app_releases)
+        for widget in (self.release_register, self.release_publish, self.release_withdraw,
+                       self.release_remind, self.release_load):
+            bar.addWidget(widget)
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.app_release_note = label("尚未加载。点击「刷新」查看已登记版本。", "muted")
+        layout.addWidget(self.app_release_note)
+        table = self.add_table(
+            layout, "app_releases",
+            ["版本", "平台", "渠道", "构建", "状态", "灰度", "强制", "发布时间"], stretch=1,
+        )
+        table.itemSelectionChanged.connect(self.update_release_actions)
+
+    def update_release_actions(self):
+        selected = self.tables["app_releases"].current_id() is not None
+        admin = self.window.role == "SYSTEM_ADMIN" and not self.window.relay_mode
+        self.release_register.setEnabled(admin)
+        self.release_publish.setEnabled(selected and admin)
+        self.release_withdraw.setEnabled(selected and admin)
+        self.release_remind.setEnabled(selected and admin)
+
+    def render_app_releases(self):
+        status_label = {"DRAFT": "草稿", "PUBLISHED": "已发布", "WITHDRAWN": "已下线"}
+        rows = self.app_release_rows
+        self.render_rows("app_releases", [
+            (row["app_release_id"], (
+                row.get("version"),
+                row.get("platform"),
+                row.get("channel"),
+                row.get("build_number"),
+                status_label.get(row.get("status"), row.get("status")),
+                f"{int(row.get('rollout_percent') or 0)}%",
+                "是" if row.get("force_update") else "否",
+                TableCell(local_time(row.get("published_at")), row.get("published_at")),
+            ))
+            for row in rows
+        ], total=self.app_release_total)
+        self.app_release_note.setText(
+            f"共 {self.app_release_total} 条。" if rows else "尚未加载。点击「刷新」查看已登记版本。"
+        )
+
     def make_analytics(self):
         layout = self.add("analytics", "处置统计", "按发生日期汇总当前会话的数据。提前量仅统计已有实测数值的确认跌倒事件。")
         self.analytics = Analytics(self.window, layout)
@@ -571,6 +623,7 @@ class Pages:
         self.window.navigation["enrollment"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
         self.window.navigation["alarm_rules"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
         self.window.navigation["audit"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
+        self.window.navigation["app_releases"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
         key = self.window.page
         if key == "dashboard":
             self.workspaces.render_onboarding()
@@ -679,6 +732,8 @@ class Pages:
             self.update_rule_actions()
         elif key == "audit":
             self.render_audit()
+        elif key == "app_releases":
+            self.render_app_releases()
         elif key == "analytics":
             self.render_rows(key, self.analytics.update(state))
         elif key == "reports":
@@ -758,6 +813,7 @@ class Pages:
                 "analytics": "暂无可统计的事件或告警。",
                 "alarm_rules": "暂无告警规则。",
                 "audit": "尚未加载审计日志。",
+                "app_releases": "尚未加载版本列表。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:
