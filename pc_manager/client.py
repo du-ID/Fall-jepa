@@ -43,9 +43,10 @@ _RESOURCE_IDS = {
     "users": "user_id",
     "commands": "command_id",
     "deployments": "deployment_id",
+    "alarm_rules": "rule_id",
 }
-_SNAPSHOT_RESOURCES = ("devices", "events", "alarms", "models", "residents", "users")
-_OPTIONAL_RESOURCES = {"models", "residents", "users"}
+_SNAPSHOT_RESOURCES = ("devices", "events", "alarms", "models", "residents", "users", "alarm_rules")
+_OPTIONAL_RESOURCES = {"models", "residents", "users", "alarm_rules"}
 
 
 def _endpoint(url, secure_scheme, local_scheme):
@@ -359,7 +360,7 @@ class CloudClient:
         id_field = id_field or _RESOURCE_IDS[resource]
         while True:
             query = urlencode({"page": page, "page_size": page_size})
-            data = self._request("GET", f"/{resource}?{query}")
+            data = self._request("GET", f"/{resource.replace('_', '-')}?{query}")
             items = data.get("items")
             total = data.get("total")
             reported_page = data.get("page")
@@ -503,6 +504,18 @@ class CloudClient:
 
     def residents(self):
         return self._list("residents")
+
+    def alarm_rules(self):
+        return self._list("alarm_rules")
+
+    def create_alarm_rule(self, payload):
+        return self._normalize("alarm_rules", self._request("POST", "/alarm-rules", payload))
+
+    def update_alarm_rule(self, rule_id, payload):
+        return self._normalize(
+            "alarm_rules",
+            self._request("PATCH", self._entity_path("alarm-rules", rule_id), payload),
+        )
 
     @staticmethod
     def _check_enrollment_metadata(data):

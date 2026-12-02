@@ -4,7 +4,7 @@ from threading import Event
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLineEdit, QPlainTextEdit,
+    QComboBox, QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLineEdit, QPlainTextEdit,
     QScrollArea, QVBoxLayout, QWidget,
 )
 
@@ -99,6 +99,102 @@ def form_dialog(parent, title, fields, *, submit="提交", hint="", validate=Non
     accepted = dialog.exec() == QDialog.DialogCode.Accepted
     dialog.deleteLater()
     return accepted
+
+
+def alarm_rule_dialog(parent, rule=None):
+    """Create/edit an alarm rule. Returns the payload dict, or None when cancelled."""
+    rule = rule or {}
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("编辑告警规则" if rule else "新建告警规则")
+    dialog.setMinimumWidth(470)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(22, 20, 22, 20)
+    layout.addWidget(label("编辑告警规则" if rule else "新建告警规则", "section"))
+    hint = label("触发等级与最小风险决定是否产生告警；冷却抑制重复；持续与升级秒数可留空。", "muted")
+    hint.setWordWrap(True)
+    layout.addWidget(hint)
+    form = QFormLayout()
+
+    name = QLineEdit(str(rule.get("name") or ""))
+    level = QComboBox()
+    level.addItems(["CRITICAL", "WARNING"])
+    level.setCurrentText(rule.get("risk_level") or "CRITICAL")
+    min_risk = QLineEdit(str(rule.get("min_risk", 0.7)))
+    cooldown = QLineEdit(str(rule.get("cooldown_seconds", 300)))
+    sustained = QLineEdit("" if rule.get("sustained_seconds") is None else str(rule.get("sustained_seconds")))
+    escalate = QLineEdit("" if rule.get("escalate_after_seconds") is None else str(rule.get("escalate_after_seconds")))
+    status = QComboBox()
+    status.addItems(["ACTIVE", "INACTIVE"])
+    status.setCurrentText(rule.get("status") or "ACTIVE")
+
+    entries = {
+        "name": FormField(form, "规则名称", name),
+        "risk_level": FormField(form, "触发等级", level, hint="WARNING 预警 / CRITICAL 高危"),
+        "min_risk": FormField(form, "最小风险 (0–1)", min_risk),
+        "cooldown_seconds": FormField(form, "冷却秒数", cooldown, hint="同设备同等级在该时间内不重复告警"),
+        "sustained_seconds": FormField(form, "持续秒数（可空）", sustained),
+        "escalate_after_seconds": FormField(form, "升级秒数（可空）", escalate),
+        "status": FormField(form, "状态", status),
+    }
+    layout.addLayout(form)
+
+    result = {}
+
+    def parse(field, text, *, allow_empty=False, integer=True, high=86400):
+        raw = text.strip()
+        if not raw:
+            return None if allow_empty else (field, "请填写数值")
+        try:
+            value = int(raw) if integer else float(raw)
+        except ValueError:
+            return field, "请填写数字"
+        if not 0 <= value <= high:
+            return field, f"取值需在 0–{high} 之间"
+        return value
+
+    def accept():
+        if not name.text().strip():
+            entries["name"].set_error("请填写规则名称")
+            name.setFocus()
+            return
+        risk = parse("min_risk", min_risk.text(), integer=False, high=1)
+        if isinstance(risk, tuple):
+            entries["min_risk"].set_error(risk[1])
+            return
+        cd = parse("cooldown_seconds", cooldown.text())
+        if isinstance(cd, tuple):
+            entries["cooldown_seconds"].set_error(cd[1])
+            return
+        sus = parse("sustained_seconds", sustained.text(), allow_empty=True, high=3600)
+        if isinstance(sus, tuple):
+            entries["sustained_seconds"].set_error(sus[1])
+            return
+        esc = parse("escalate_after_seconds", escalate.text(), allow_empty=True)
+        if isinstance(esc, tuple):
+            entries["escalate_after_seconds"].set_error(esc[1])
+            return
+        result["payload"] = {
+            "name": name.text().strip(),
+            "risk_level": level.currentText(),
+            "min_risk": risk,
+            "cooldown_seconds": cd,
+            "sustained_seconds": sus,
+            "escalate_after_seconds": esc,
+            "status": status.currentText(),
+        }
+        dialog.accept()
+
+    controls = QHBoxLayout()
+    controls.addStretch()
+    controls.addWidget(button("取消", dialog.reject))
+    primary = button("保存", accept, primary=True)
+    primary.setDefault(True)
+    controls.addWidget(primary)
+    layout.addLayout(controls)
+
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    dialog.deleteLater()
+    return result.get("payload") if accepted else None
 
 
 class ConnectionDialog(QDialog):

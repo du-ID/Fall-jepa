@@ -18,7 +18,7 @@ from pc_manager.client import ApiError, CloudClient, ConnectionConfig, PcControl
 from pc_manager.mock_cloud import start_mock
 from pc_manager.mock_data import TEMPORARY_PASSWORD, TEMPORARY_USERNAME
 
-from .dialogs import ConnectionDialog, EventDialog, form_dialog, resolution
+from .dialogs import ConnectionDialog, EventDialog, alarm_rule_dialog, form_dialog, resolution
 from .notifications import AlarmNotifications, NotificationsDialog
 from .pages import Pages
 from .widgets import ADMINS, DEVICE, OPERATORS, ROLE, button, combo, label, local_time, panel, pct
@@ -141,7 +141,7 @@ class Window(QFrame):
         for group, items in (
             ("值班", (("dashboard", "值班总览"), ("live", "实时监控"), ("rooms", "多画面"), ("alarms", "告警中心"), ("board", "处置看板"), ("history", "事件历史"))),
             ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("reports", "报告中心"))),
-            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
+            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
         ):
             caption = label(group, "eyebrow")
             caption.setContentsMargins(10, 6, 0, 2)
@@ -900,6 +900,49 @@ class Window(QFrame):
             lambda: controller.model_action(model["model_id"], operation, ids),
             lambda data: self.inform(f"Cloud 已受理任务 {data.get('deployment_id') or data.get('command_id') or '—'}。"),
         )
+
+    def new_alarm_rule(self):
+        self.open_alarm_rule()
+
+    def edit_alarm_rule(self):
+        rule = self.record("alarm_rules", self.pages.tables["alarm_rules"].current_id())
+        if rule:
+            self.open_alarm_rule(rule)
+
+    def open_alarm_rule(self, rule=None):
+        controller = self.require_cloud()
+        if not controller or self.role not in ADMINS:
+            self.inform("仅机构管理员可维护告警规则。")
+            return
+        payload = alarm_rule_dialog(self, rule)
+        if not payload:
+            return
+        if rule:
+            self.run(
+                lambda: controller.cloud.update_alarm_rule(rule["rule_id"], payload),
+                lambda _: self._rule_saved("规则已更新。"),
+            )
+        else:
+            self.run(
+                lambda: controller.cloud.create_alarm_rule(payload),
+                lambda _: self._rule_saved("规则已创建。"),
+            )
+
+    def toggle_alarm_rule(self):
+        rule = self.record("alarm_rules", self.pages.tables["alarm_rules"].current_id())
+        controller = self.require_cloud()
+        if not rule or not controller or self.role not in ADMINS:
+            self.inform("请先选择规则，并使用管理员账号。")
+            return
+        target = "INACTIVE" if rule.get("status") == "ACTIVE" else "ACTIVE"
+        self.run(
+            lambda: controller.cloud.update_alarm_rule(rule["rule_id"], {"status": target}),
+            lambda _: self._rule_saved("已停用规则。" if target == "INACTIVE" else "已启用规则。"),
+        )
+
+    def _rule_saved(self, message):
+        self.inform(message)
+        self.refresh()
 
     def diagnose(self):
         controller = self.require_cloud()

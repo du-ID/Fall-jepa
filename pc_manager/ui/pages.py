@@ -81,6 +81,7 @@ class Pages:
         self.enrollment = EnrollmentPage(self.window)
         enrollment_layout.addWidget(self.enrollment, 1)
         self.make_models()
+        self.make_alarm_rules()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -293,6 +294,7 @@ class Pages:
         name = {
             "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
+            "alarm_rules": "告警规则",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -385,6 +387,30 @@ class Pages:
         self.model_deploy.setEnabled(allowed)
         self.model_rollback.setEnabled(allowed)
         self.model_note.setVisible(self.window.relay_mode)
+
+    def make_alarm_rules(self):
+        layout = self.add("alarm_rules", "告警规则", "维护触发等级、最小风险、冷却与升级策略；停用后该规则不再产生新告警。")
+        bar = QHBoxLayout()
+        bar.addStretch()
+        self.rule_new = button("新建规则", self.window.new_alarm_rule, primary=True)
+        self.rule_edit = button("编辑所选", self.window.edit_alarm_rule)
+        self.rule_toggle = button("启用 / 停用", self.window.toggle_alarm_rule)
+        self.rule_edit.setEnabled(False)
+        self.rule_toggle.setEnabled(False)
+        for widget in (self.rule_new, self.rule_edit, self.rule_toggle):
+            bar.addWidget(widget)
+        layout.addLayout(bar)
+        table = self.add_table(
+            layout, "alarm_rules",
+            ["名称", "触发等级", "最小风险", "冷却(秒)", "持续(秒)", "升级(秒)", "状态"], stretch=1,
+        )
+        table.itemSelectionChanged.connect(self.update_rule_actions)
+
+    def update_rule_actions(self):
+        selected = self.tables["alarm_rules"].current_id() is not None
+        allowed = selected and self.window.role in ADMINS and not self.window.relay_mode
+        self.rule_edit.setEnabled(allowed)
+        self.rule_toggle.setEnabled(allowed)
 
     def make_analytics(self):
         layout = self.add("analytics", "处置统计", "按发生日期汇总当前会话的数据。提前量仅统计已有实测数值的确认跌倒事件。")
@@ -510,6 +536,7 @@ class Pages:
         state = self.window.state
         self.workspaces.sync()
         self.window.navigation["enrollment"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
+        self.window.navigation["alarm_rules"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
         key = self.window.page
         if key == "dashboard":
             self.workspaces.render_onboarding()
@@ -600,6 +627,22 @@ class Pages:
                     task_status(m)))
                 for m in state.get("deployments", [])
             ])
+        elif key == "alarm_rules":
+            rules = state.get("alarm_rules", [])
+            status_label = {"ACTIVE": "启用", "INACTIVE": "停用"}
+            self.render_rows("alarm_rules", [
+                (r["rule_id"], (
+                    r.get("name"),
+                    RISK.get(r.get("risk_level"), RISK["UNKNOWN"])[0],
+                    f"{float(r.get('min_risk') or 0):.2f}",
+                    r.get("cooldown_seconds"),
+                    r.get("sustained_seconds") if r.get("sustained_seconds") is not None else "—",
+                    r.get("escalate_after_seconds") if r.get("escalate_after_seconds") is not None else "—",
+                    status_label.get(r.get("status"), r.get("status")),
+                ))
+                for r in rules
+            ], total=len(rules))
+            self.update_rule_actions()
         elif key == "analytics":
             self.render_rows(key, self.analytics.update(state))
         elif key == "reports":
