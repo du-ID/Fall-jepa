@@ -5,6 +5,8 @@
 
 > **决策（2026-11-29）：采用方案 A** —— 获取不到 Firebase，保持 `PUSH_PROVIDER=mock` + 客户端 `src/noFcm`，演示依赖 **App 内 WebSocket 实时弹窗**（`/api/v1/ws/stream`，顶部「已连接」），**暂不接真实 FCM**。本清单保留，供以后若拿到 Firebase 时按步骤接入。
 
+> **复核（2026-12-02）：维持 WebSocket 方案，标准 FCM 在当前部署不可用（网络层硬约束）**。代码侧已 100% 就绪：后端 `push_provider._send_fcm()`、客户端 `src/fcm/BackgroundPush.kt`（取 token → `POST /push-tokens`）、`build.gradle.kts` 检测 `app/google-services.json` 自动启用 `src/fcm`、`MainActivity` 登录后自动注册。但**服务器**实测：`https://www.baidu.com` = 200/0.17s，而 `https://oauth2.googleapis.com` 与 `https://fcm.googleapis.com` 的 443 均超时（`000`，12s，强制 IPv4 亦然；`fcm.googleapis.com` 仅解析到 IPv6 而服务器无 v6）。即**手机能取 token，服务端发不出 FCM**。启用真 FCM 必须先解决"服务器→Google"出网：境外代理（后端加 `HTTPS_PROXY` 即可）或改用国内推送通道（小米/华为）；否则保持 App 内 WebSocket 前台弹窗。
+
 ## 零、当前核查状态（2026-11-27，两路独立查询结论一致 + 服务器实测）
 | 项 | 状态 | 说明 |
 |---|---|---|
