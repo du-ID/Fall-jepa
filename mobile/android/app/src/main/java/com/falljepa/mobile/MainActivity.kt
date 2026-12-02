@@ -39,6 +39,7 @@ import com.falljepa.mobile.live.VideoSource
 import com.falljepa.mobile.live.bundledCameraDemo
 import com.falljepa.mobile.live.bundledDemoVideo
 import com.falljepa.mobile.network.LocalDemoApi
+import com.falljepa.mobile.network.AppUpdateCheckDto
 import com.falljepa.mobile.ui.components.BackButton
 import com.falljepa.mobile.ui.components.CareStatus
 import com.falljepa.mobile.ui.components.CareTitle
@@ -185,6 +186,7 @@ private fun FallJepaApp(
     var notificationsEnabled by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
     val notificationPrefs = remember(context) { context.getSharedPreferences("notification_options", android.content.Context.MODE_PRIVATE) }
     var showNotificationPrompt by rememberSaveable { mutableStateOf(false) }
+    var updateCheck by remember { mutableStateOf<AppUpdateCheckDto?>(null) }
     val requestPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled() }
@@ -214,7 +216,13 @@ private fun FallJepaApp(
         if (!BuildConfig.OFFLINE_DEMO && !state.booting && !state.signedOut) AppInstallReporter.report(context)
     }
     LaunchedEffect(Unit) {
-        if (!BuildConfig.OFFLINE_DEMO) AppInstallReporter.check(context)
+        if (!BuildConfig.OFFLINE_DEMO) {
+            AppInstallReporter.check(context) { result ->
+                if (result != null && result.updateAvailable) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { updateCheck = result }
+                }
+            }
+        }
     }
     if (showNotificationPrompt && !state.signedOut) {
         fun dismissPrompt() {
@@ -235,6 +243,24 @@ private fun FallJepaApp(
                 }) { Text("开启通知") }
             },
             dismissButton = { TextButton(onClick = ::dismissPrompt) { Text("暂不开启") } },
+        )
+    }
+
+    updateCheck?.let { info ->
+        val latest = info.latest
+        AlertDialog(
+            onDismissRequest = { if (!info.force) updateCheck = null },
+            title = { Text("发现新版本 ${latest?.version ?: ""}") },
+            text = { Text(latest?.releaseNotes ?: "建议更新到最新版本以获得更好体验。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    latest?.artifactUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                    }
+                    if (!info.force) updateCheck = null
+                }) { Text("去下载") }
+            },
+            dismissButton = if (info.force) null else ({ TextButton(onClick = { updateCheck = null }) { Text("稍后") } }),
         )
     }
 

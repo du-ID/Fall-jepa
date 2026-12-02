@@ -22,11 +22,13 @@ object AppInstallReporter {
     private val repo = FallJepaRepository()
 
     private fun normalizedVersion(): String {
-        val parts = BuildConfig.VERSION_NAME.split(".")
+        val digits = BuildConfig.VERSION_NAME.takeWhile { it.isDigit() || it == '.' }.trimEnd('.')
+        val parts = digits.split(".").filter { it.isNotEmpty() }
         return when {
             parts.size >= 3 -> parts.take(3).joinToString(".")
-            parts.size == 2 -> "${BuildConfig.VERSION_NAME}.0"
-            else -> "${BuildConfig.VERSION_NAME}.0.0"
+            parts.size == 2 -> "$digits.0"
+            parts.size == 1 -> "$digits.0.0"
+            else -> "0.0.0"
         }
     }
 
