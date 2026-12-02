@@ -57,6 +57,9 @@ data class UiState(
     val eventsLoaded: Boolean = false,
     val alarmsError: String? = null,
     val eventsError: String? = null,
+    /** 当前账号绑定的住户（家属端“我绑定了谁”）。 */
+    val bindings: List<CareBinding> = emptyList(),
+    val bindingsError: String? = null,
 ) {
     val openAlarms: List<Alarm> get() = alarms.filter { it.state.isOpen }
     val recentAlarms: List<Alarm> get() = alarms.filter { !it.state.isOpen }
@@ -310,6 +313,12 @@ class MainViewModel(
             }
             repo.status().let { r ->
                 if (r is Outcome.Ok) acceptStatus(r.value)
+            }
+            repo.bindings().let { r ->
+                when (r) {
+                    is Outcome.Ok -> _state.update { it.copy(bindings = r.value, bindingsError = null) }
+                    is Outcome.Err -> _state.update { it.copy(bindingsError = r.message) }
+                }
             }
             repo.alarmDtos().let { r ->
                 if (r is Outcome.Ok) {

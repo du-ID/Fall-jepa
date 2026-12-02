@@ -22,6 +22,7 @@
 | M14 | 家属邀请：登录页「凭邀请码注册激活」`POST /auth/register-by-invite`，注册即登录 | Dtos / FallJepaApi / LocalDemoApi / Repository / MainViewModel / LoginScreen / MainActivity | ef53e2a |
 | M11 | 实时视频统一走后端 MJPEG：`POST /devices/{id}/live-sessions` 的 `preview_url` → `VideoSource.Mjpeg`，新增 `MjpegPlayerController` 解码渲染。**原实现误用 `api/v1/live/session?device_id=` 恒 404，已修正为 `api/v1/devices/{deviceId}/live-sessions`** | Dtos / FallJepaApi / VideoSource / LiveSessionCoordinator / LivePlayerController / LiveVideoPanel / MjpegPlayerController | 5f24db9 / 47d125f |
 | M15 | 告警房间显示：`AlarmDto`/`DeviceDto` 增 `room_name`（映射 `Alarm.room`/`Device.room`），列表优先 `alarm.room` 并回退设备房间，修复「未知房间」（含无 event 的 SUSTAINED_RISK） | Dtos.kt / Models.kt / AlertsScreen.kt | 2026-11-27 |
+| M16 | 家属「我的绑定」：新增 `CareBindingDto` 与 `GET /family/me/bindings` 调用，`Account` 页展示当前账号绑定的住户与关系（空态提示联系管理员），离线演示返回 1 条示例绑定；补齐 M14 遗留的“查看绑定住户” | Dtos / FallJepaApi / LocalDemoApi / Models / Repository / MainViewModel / AccountScreen / DtoConversionTest | 2026-12-02 |
 
 ## 二、改动文件清单（按文件与要点）
 

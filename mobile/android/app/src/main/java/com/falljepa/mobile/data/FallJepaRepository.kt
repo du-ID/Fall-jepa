@@ -141,6 +141,10 @@ class FallJepaRepository {
 
     suspend fun eventDtos(): Outcome<List<EventDto>> = call { api.events() }.map { it.items }
 
+    /** 当前账号绑定的住户（GET /family/me/bindings）。 */
+    suspend fun bindings(): Outcome<List<CareBinding>> =
+        call { api.myBindings() }.map { page -> page.items.map { it.toModel() } }
+
     suspend fun residents(): Outcome<List<Resident>> =
         call { api.residents() }.map { page -> page.items.map { it.toModel() } }
 

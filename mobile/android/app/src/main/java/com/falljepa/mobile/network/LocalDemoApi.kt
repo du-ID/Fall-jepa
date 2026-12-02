@@ -77,6 +77,20 @@ internal object LocalDemoApi : FallJepaApi {
 
     override suspend fun devices() = ok(PageDto(items = devices))
 
+    override suspend fun myBindings() = ok(
+        PageDto(
+            items = listOf(
+                CareBindingDto(
+                    relationshipId = "demo-rel-1",
+                    residentId = residents.first().residentId,
+                    relation = "家属",
+                    status = "ACTIVE",
+                    createdAt = System.currentTimeMillis(),
+                ),
+            ),
+        ),
+    )
+
     override suspend fun device(id: String): ApiEnvelope<DeviceDto> =
         devices.firstOrNull { it.deviceId == id }?.let(::ok) ?: fail("NOT_FOUND", "没有这台演示设备")
 

@@ -120,6 +120,18 @@ data class LiveStatus(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+/** 家属与住户的照护关系（GET /family/me/bindings，家属端自查“我绑定了谁”）。 */
+data class CareBinding(
+    val relationshipId: String,
+    val residentId: String,
+    val organizationId: String? = null,
+    val relation: String? = null,
+    val status: String = "ACTIVE",
+    val createdAt: Long = 0L,
+) {
+    val isActive: Boolean get() = status == "ACTIVE"
+}
+
 /** Auth payload (Section 2.2). */
 data class SessionUser(
     val userId: String,

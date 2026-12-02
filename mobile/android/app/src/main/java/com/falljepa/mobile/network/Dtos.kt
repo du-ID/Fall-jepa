@@ -274,6 +274,28 @@ data class PushTokenDto(
     @SerializedName("token_id") val tokenId: String? = null,
 )
 /* ------------------------------------------------------------------ *
+ *  Family bindings (GET /family/me/bindings)
+ * ------------------------------------------------------------------ */
+data class CareBindingDto(
+    @SerializedName("relationship_id") val relationshipId: String,
+    @SerializedName("resident_id") val residentId: String,
+    @SerializedName("organization_id") val organizationId: String? = null,
+    @SerializedName("relation") val relation: String? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("granted_by") val grantedBy: String? = null,
+    @SerializedName("created_at") val createdAt: Long = 0L,
+) {
+    fun toModel() = CareBinding(
+        relationshipId = relationshipId,
+        residentId = residentId,
+        organizationId = organizationId,
+        relation = relation,
+        status = status ?: "ACTIVE",
+        createdAt = createdAt,
+    )
+}
+
+/* ------------------------------------------------------------------ *
  *  App updates / installs (M13)
  * ------------------------------------------------------------------ */
 data class AppReleaseDto(

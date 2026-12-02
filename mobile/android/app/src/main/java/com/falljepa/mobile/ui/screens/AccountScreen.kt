@@ -113,6 +113,48 @@ fun AccountScreen(
             }
         }
 
+        // ---- 我的绑定：家属自查“我绑定了哪些住户” ------------------------------
+        if (state.user?.role == "FAMILY" || state.bindings.isNotEmpty()) {
+            Spacer(Modifier.height(22.dp))
+            SectionLabel("我的绑定")
+            Spacer(Modifier.height(8.dp))
+            if (state.bindings.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(FjColors.surface)
+                        .padding(horizontal = 15.dp, vertical = 14.dp),
+                ) {
+                    Text(
+                        text = state.bindingsError ?: "尚未绑定住户，请联系机构管理员开通。",
+                        color = FjColors.textTertiary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            } else {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(FjColors.surface),
+                ) {
+                    state.bindings.forEachIndexed { index, binding ->
+                        if (index > 0) Divider()
+                        val name = state.residents.firstOrNull { it.residentId == binding.residentId }?.name
+                            ?: binding.residentId
+                        InfoRow(
+                            label = name,
+                            value = listOfNotNull(
+                                binding.relation,
+                                if (binding.isActive) null else binding.status,
+                            ).joinToString(" · ").ifBlank { "已绑定" },
+                        )
+                    }
+                }
+            }
+        }
+
         // ---- device health: the daily question ------------------------------
         Spacer(Modifier.height(22.dp))
         SectionLabel("设备")

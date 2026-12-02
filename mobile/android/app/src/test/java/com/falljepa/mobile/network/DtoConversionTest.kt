@@ -163,4 +163,40 @@ class DtoConversionTest {
         assertThat(dev.cpu).isEqualTo(42)
         assertThat(dev.riskLevel).isEqualTo(RiskLevel.WATCH)
     }
+
+    @Test
+    fun `care binding parses from family me bindings JSON`() {
+        // GET /family/me/bindings returns {items:[...]} without pagination totals; the DTO must
+        // still map every field so the "我的绑定" card can show the resident and relation.
+        val json = """
+            {
+              "relationship_id": "rel-1",
+              "resident_id": "res-1",
+              "organization_id": "org-1",
+              "relation": "家属",
+              "status": "ACTIVE",
+              "granted_by": "admin-1",
+              "created_at": 1700000000000
+            }
+        """.trimIndent()
+
+        val m = gson.fromJson(json, CareBindingDto::class.java).toModel()
+
+        assertThat(m.relationshipId).isEqualTo("rel-1")
+        assertThat(m.residentId).isEqualTo("res-1")
+        assertThat(m.relation).isEqualTo("家属")
+        assertThat(m.status).isEqualTo("ACTIVE")
+        assertThat(m.isActive).isTrue()
+    }
+
+    @Test
+    fun `care binding defaults to ACTIVE when status is absent`() {
+        val m = gson.fromJson(
+            """{"relationship_id":"rel-2","resident_id":"res-2"}""",
+            CareBindingDto::class.java,
+        ).toModel()
+        assertThat(m.status).isEqualTo("ACTIVE")
+        assertThat(m.isActive).isTrue()
+        assertThat(m.relation).isNull()
+    }
 }
