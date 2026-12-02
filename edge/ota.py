@@ -64,18 +64,22 @@ class ModelUpdates:
         if size is not None and (type(size) is not int or not 0 < size <= MAX_BYTES):
             raise ValueError("模型包大小超出限制")
         url = urlsplit(payload["artifact_url"])
-        if url.scheme != "https" or not url.hostname or url.username or url.password:
-            raise ValueError("模型下载需使用 HTTPS")
+        loopback = url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"}
+        if not (url.scheme == "https" or loopback) or not url.hostname or url.username or url.password:
+            raise ValueError("模型下载需使用 HTTPS（仅回环联调允许 http）")
+        ca_file = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("SSL_CERT_FILE")
+        verify = ca_file or True
         self.root.mkdir(parents=True, exist_ok=True)
         destination = self.root / version
-        with TemporaryDirectory(dir=self.root, prefix="staging-") as staging:
+        with TemporaryDirectory(dir=self.root, prefix="staging-", ignore_cleanup_errors=True) as staging:
             staging = Path(staging)
             archive = staging / "model.zip"
             extracted = staging / "model"
             extracted.mkdir()
             digest, downloaded = hashlib.sha256(), 0
             try:
-                with requests.get(payload["artifact_url"], stream=True, timeout=(5, 30), allow_redirects=False) as response:
+                with requests.get(payload["artifact_url"], stream=True, timeout=(5, 120),
+                                  allow_redirects=False, verify=verify) as response:
                     if response.status_code != 200:
                         raise RuntimeError(f"模型下载失败（HTTP {response.status_code}）")
                     with archive.open("wb") as output:
