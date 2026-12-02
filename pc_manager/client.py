@@ -517,6 +517,12 @@ class CloudClient:
             self._request("PATCH", self._entity_path("alarm-rules", rule_id), payload),
         )
 
+    def audit_logs(self, *, result=None, page=1, page_size=100):
+        query = {"page": page, "page_size": page_size}
+        if result:
+            query["result"] = result
+        return self._request("GET", f"/audit-logs?{urlencode(query)}")
+
     @staticmethod
     def _check_enrollment_metadata(data):
         required_text = ("enrollment_id", "organization_id", "name")

@@ -141,7 +141,7 @@ class Window(QFrame):
         for group, items in (
             ("值班", (("dashboard", "值班总览"), ("live", "实时监控"), ("rooms", "多画面"), ("alarms", "告警中心"), ("board", "处置看板"), ("history", "事件历史"))),
             ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("reports", "报告中心"))),
-            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
+            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
         ):
             caption = label(group, "eyebrow")
             caption.setContentsMargins(10, 6, 0, 2)
@@ -943,6 +943,23 @@ class Window(QFrame):
     def _rule_saved(self, message):
         self.inform(message)
         self.refresh()
+
+    def load_audit_logs(self):
+        controller = self.require_cloud()
+        if not controller or self.role not in ADMINS:
+            self.inform("仅管理员可查看审计日志。")
+            return
+        result = self.pages.audit_result.currentData() or None
+        self.run(
+            lambda: controller.cloud.audit_logs(result=result),
+            self._audit_loaded,
+        )
+
+    def _audit_loaded(self, data):
+        self.pages.audit_rows = data.get("items") or []
+        self.pages.audit_total = data.get("total") or 0
+        self.pages.render_audit()
+        self.inform(f"已加载审计日志 {len(self.pages.audit_rows)} 条。")
 
     def diagnose(self):
         controller = self.require_cloud()

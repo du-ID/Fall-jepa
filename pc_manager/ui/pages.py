@@ -47,6 +47,8 @@ class Pages:
         self.filters = {}
         self.filter_reset = {}
         self.selected_alarm = None
+        self.audit_rows = []
+        self.audit_total = 0
         self.dashboard_signature = None
         self.table_signatures = {}
         self.rooms_signatures = {}
@@ -82,6 +84,7 @@ class Pages:
         enrollment_layout.addWidget(self.enrollment, 1)
         self.make_models()
         self.make_alarm_rules()
+        self.make_audit()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -294,7 +297,7 @@ class Pages:
         name = {
             "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
-            "alarm_rules": "告警规则",
+            "alarm_rules": "告警规则", "audit": "审计日志",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -411,6 +414,36 @@ class Pages:
         allowed = selected and self.window.role in ADMINS and not self.window.relay_mode
         self.rule_edit.setEnabled(allowed)
         self.rule_toggle.setEnabled(allowed)
+
+    def make_audit(self):
+        layout = self.add("audit", "审计日志", "查看本机构的操作留痕（登录、处置、配置变更与拒绝访问）；查看动作本身也会被记录。")
+        bar = QHBoxLayout()
+        bar.addWidget(label("结果", "muted"))
+        self.audit_result = combo([("", "全部"), ("SUCCESS", "成功"), ("DENIED", "拒绝")])
+        bar.addWidget(self.audit_result)
+        bar.addWidget(button("加载最近 100 条", self.window.load_audit_logs, primary=True))
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.audit_note = label("尚未加载。", "muted")
+        layout.addWidget(self.audit_note)
+        self.add_table(layout, "audit", ["时间", "操作", "结果", "操作人", "资源", "来源"], stretch=1)
+
+    def render_audit(self):
+        status = {"SUCCESS": "成功", "DENIED": "拒绝"}
+        self.render_rows("audit", [
+            (row["audit_id"], (
+                TableCell(local_time(row.get("occurred_at")), row.get("occurred_at")),
+                row.get("action"),
+                status.get(row.get("result"), row.get("result")),
+                row.get("actor_user_id") or "—",
+                f"{row.get('resource_type') or '—'} {row.get('resource_id') or ''}".strip(),
+                row.get("client_type") or row.get("client_ip") or "—",
+            ))
+            for row in self.audit_rows
+        ], total=self.audit_total)
+        self.audit_note.setText(
+            f"共 {self.audit_total} 条，显示最近 {len(self.audit_rows)} 条。" if self.audit_rows else "尚未加载。"
+        )
 
     def make_analytics(self):
         layout = self.add("analytics", "处置统计", "按发生日期汇总当前会话的数据。提前量仅统计已有实测数值的确认跌倒事件。")
@@ -537,6 +570,7 @@ class Pages:
         self.workspaces.sync()
         self.window.navigation["enrollment"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
         self.window.navigation["alarm_rules"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
+        self.window.navigation["audit"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
         key = self.window.page
         if key == "dashboard":
             self.workspaces.render_onboarding()
@@ -643,6 +677,8 @@ class Pages:
                 for r in rules
             ], total=len(rules))
             self.update_rule_actions()
+        elif key == "audit":
+            self.render_audit()
         elif key == "analytics":
             self.render_rows(key, self.analytics.update(state))
         elif key == "reports":
@@ -720,6 +756,8 @@ class Pages:
                 "models": "等待 Edge 上报模型版本。" if self.window.relay_mode else "当前暂无可见的模型版本。",
                 "deployments": "本次会话暂无部署任务。",
                 "analytics": "暂无可统计的事件或告警。",
+                "alarm_rules": "暂无告警规则。",
+                "audit": "尚未加载审计日志。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:
