@@ -299,8 +299,10 @@ class EdgeService:
                                       inferred_at=item.captured_at)
                     if self.state["error"] == "推理异常，正在恢复":
                         self.state["error"] = ""
-                identity = dict(camera_id=self.camera, resident_id=self.resident,
-                                risk=result.score, risk_level=result.level, model_version=prediction.model_version)
+                identity = dict(camera_id=self.camera, risk=result.score,
+                                risk_level=result.level, model_version=prediction.model_version)
+                if self.resident:
+                    identity["resident_id"] = self.resident
                 interval = {"SAFE": 4.0, "WARNING": 1.0, "CRITICAL": .5}[result.level]
                 if result.level != last_level or last_telemetry is None or item.source_seconds - last_telemetry >= interval:
                     self.bridge.send("RISK_UPDATE", {**identity, "model_version": _semver(identity.get("model_version")), "inferred_at": item.captured_at})

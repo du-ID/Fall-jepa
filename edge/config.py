@@ -138,7 +138,11 @@ class Settings:
             for key in _IDENTITY_FIELDS:
                 self.values[key] = str(uuid4())
         for key in _IDENTITY_FIELDS:
-            self.values[key] = str(UUID(self.values[key]))
+            value = self.values.get(key)
+            if key == "resident_id" and not value:
+                self.values[key] = None
+            else:
+                self.values[key] = str(UUID(str(value)))
         self.source
         self.risk
         self.relay
