@@ -51,6 +51,9 @@ class Pages:
         self.audit_total = 0
         self.app_release_rows = []
         self.app_release_total = 0
+        self.family_rows = []
+        self.family_total = 0
+        self.family_requested = False
         self.dashboard_signature = None
         self.table_signatures = {}
         self.rooms_signatures = {}
@@ -301,6 +304,7 @@ class Pages:
             "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
             "alarm_rules": "告警规则", "audit": "审计日志", "app_releases": "App 版本",
+            "family_accounts": "家属账户",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -364,6 +368,50 @@ class Pages:
         self.add_table(users_box, "users", ["成员", "角色", "编号"], stretch=1)
         group.addWidget(users, 1)
         layout.addLayout(group, 1)
+        family_bar = QHBoxLayout()
+        family_bar.addWidget(label("家属账户", "muted"))
+        family_bar.addStretch()
+        self.family_new = button("新建家属账号", self.window.new_family_account, primary=True)
+        self.family_revoke = button("解绑所选", self.window.revoke_family_binding)
+        self.family_revoke.setEnabled(False)
+        family_bar.addWidget(self.family_new)
+        family_bar.addWidget(self.family_revoke)
+        layout.addLayout(family_bar)
+        self.family_note = label("正在加载家属账户…", "muted")
+        layout.addWidget(self.family_note)
+        table = self.add_table(
+            layout, "family_accounts", ["家属", "账号", "绑定住户", "关系", "状态"], stretch=1,
+        )
+        table.itemSelectionChanged.connect(self.update_family_actions)
+
+    def render_family_accounts(self):
+        out = []
+        for acc in self.family_rows:
+            bindings = acc.get("bindings") or []
+            if bindings:
+                for b in bindings:
+                    status = b.get("status")
+                    out.append((b.get("relationship_id"), (
+                        acc.get("display_name") or acc.get("username"),
+                        acc.get("username"),
+                        b.get("resident_name") or b.get("resident_id"),
+                        b.get("relation"),
+                        "已绑定" if status == "ACTIVE" else ("已解绑" if status == "REVOKED" else status),
+                    )))
+            else:
+                out.append((acc.get("user_id"), (
+                    acc.get("display_name") or acc.get("username"),
+                    acc.get("username"), "—", "—", "未绑定",
+                )))
+        self.render_rows("family_accounts", out, total=self.family_total)
+        self.family_note.setText(
+            f"共 {len(self.family_rows)} 个家属账户。" if self.family_rows else "暂无家属账户。"
+        )
+
+    def update_family_actions(self):
+        selected = self.tables["family_accounts"].current_id()
+        allowed = bool(selected) and self.window.role in ADMINS and not self.window.relay_mode
+        self.family_revoke.setEnabled(allowed)
 
     def make_models(self):
         layout = self.add("models", "AI 模型管理", "查看模型版本、指标与部署结果。")
@@ -695,6 +743,10 @@ class Pages:
                 (p["user_id"], (p.get("display_name") or p.get("username"), ROLE.get(p.get("role"), p.get("role")), p["user_id"]))
                 for p in users if (not role or p.get("role") == role) and matches(p, ("display_name", "username", "user_id"))
             ], total=len(users))
+            self.render_family_accounts()
+            if not self.family_requested:
+                self.family_requested = True
+                self.window.load_family_accounts()
         elif key == "models":
             lifecycle_label = {"PRODUCTION": "生产", "CANARY": "灰度", "CANDIDATE": "候选",
                                "DEPRECATED": "弃用", "VALIDATED": "已验证", "ARCHIVED": "归档"}
@@ -814,6 +866,7 @@ class Pages:
                 "alarm_rules": "暂无告警规则。",
                 "audit": "尚未加载审计日志。",
                 "app_releases": "尚未加载版本列表。",
+                "family_accounts": "暂无家属账户。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:

@@ -291,6 +291,76 @@ def app_release_dialog(parent):
     return result.get("payload") if accepted else None
 
 
+def family_account_dialog(parent, residents):
+    """Create a family account bound to a resident. Returns payload dict or None."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("新建家属账号")
+    dialog.setMinimumWidth(500)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(22, 20, 22, 20)
+    layout.addWidget(label("新建家属账号并绑定住户", "section"))
+    hint = label("机构管理员直接创建家属账号；创建后该家属登录 App 即可查看绑定住户的数据。密码至少 8 位且含字母和数字。", "muted")
+    hint.setWordWrap(True)
+    layout.addWidget(hint)
+    form = QFormLayout()
+
+    resident = QComboBox()
+    for item in residents:
+        resident.addItem(
+            f'{item.get("name")} · {item.get("room_name") or item.get("room_id") or ""}',
+            item.get("resident_id"),
+        )
+    username = QLineEdit("")
+    password = QLineEdit("")
+    password.setEchoMode(QLineEdit.EchoMode.Password)
+    display = QLineEdit("")
+    relation = QComboBox()
+    relation.addItems(["FAMILY", "RELATIVE", "GUARDIAN"])
+
+    entries = {
+        "resident": FormField(form, "绑定住户", resident),
+        "username": FormField(form, "登录账号", username),
+        "password": FormField(form, "初始密码", password),
+        "display": FormField(form, "显示名称（可空）", display),
+        "relation": FormField(form, "关系", relation),
+    }
+    layout.addLayout(form)
+    result = {}
+
+    def accept():
+        rid = resident.currentData()
+        if not rid:
+            entries["resident"].set_error("请先选择住户（确保已加载监护对象）")
+            return
+        if not username.text().strip():
+            entries["username"].set_error("请填写登录账号")
+            return
+        pwd = password.text()
+        if len(pwd) < 8 or not any(c.isalpha() for c in pwd) or not any(c.isdigit() for c in pwd):
+            entries["password"].set_error("至少 8 位，且需同时包含字母和数字")
+            return
+        result["payload"] = {
+            "resident_id": rid,
+            "username": username.text().strip(),
+            "password": pwd,
+            "display_name": display.text().strip() or None,
+            "relation": relation.currentText(),
+        }
+        dialog.accept()
+
+    controls = QHBoxLayout()
+    controls.addStretch()
+    controls.addWidget(button("取消", dialog.reject))
+    primary = button("创建", accept, primary=True)
+    primary.setDefault(True)
+    controls.addWidget(primary)
+    layout.addLayout(controls)
+
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    dialog.deleteLater()
+    return result.get("payload") if accepted else None
+
+
 class ConnectionDialog(QDialog):
     def __init__(self, window, config, load_error, *, prefer_cloud=False, prefer_mode=None,
                  relay=None, relay_error=None, required=True, notice=""):

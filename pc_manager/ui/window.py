@@ -18,7 +18,7 @@ from pc_manager.client import ApiError, CloudClient, ConnectionConfig, PcControl
 from pc_manager.mock_cloud import start_mock
 from pc_manager.mock_data import TEMPORARY_PASSWORD, TEMPORARY_USERNAME
 
-from .dialogs import ConnectionDialog, EventDialog, alarm_rule_dialog, app_release_dialog, form_dialog, resolution
+from .dialogs import ConnectionDialog, EventDialog, alarm_rule_dialog, app_release_dialog, family_account_dialog, form_dialog, resolution
 from .notifications import AlarmNotifications, NotificationsDialog
 from .pages import Pages
 from .widgets import ADMINS, DEVICE, OPERATORS, ROLE, button, combo, label, local_time, panel, pct
@@ -1034,6 +1034,45 @@ class Window(QFrame):
         self.run(
             lambda: controller.cloud.remind_app_release(release["app_release_id"]),
             lambda _: self.inform("已向待更新用户发送提醒。"),
+        )
+
+    def load_family_accounts(self):
+        controller = self.require_cloud()
+        if not controller:
+            return
+        self.run(lambda: controller.cloud.family_accounts(), self._family_loaded)
+
+    def _family_loaded(self, data):
+        self.pages.family_rows = data.get("items") or []
+        self.pages.family_total = data.get("total") or 0
+        self.pages.render_family_accounts()
+
+    def new_family_account(self):
+        controller = self.require_cloud()
+        if not controller or self.role != "ORGANIZATION_ADMIN":
+            self.inform("仅机构管理员可创建家属账号。")
+            return
+        residents = self.state.get("residents") or []
+        if not residents:
+            self.inform("尚未加载住户列表，请稍后重试。")
+            return
+        payload = family_account_dialog(self, residents)
+        if not payload:
+            return
+        self.run(
+            lambda: controller.cloud.create_family_account(payload),
+            lambda _: (self.inform("家属账号已创建并绑定住户。"), self.load_family_accounts()),
+        )
+
+    def revoke_family_binding(self):
+        controller = self.require_cloud()
+        relationship_id = self.pages.tables["family_accounts"].current_id()
+        if not controller or self.role not in ADMINS or not relationship_id:
+            self.inform("请选择一条已绑定记录并使用管理员账号。")
+            return
+        self.run(
+            lambda: controller.cloud.revoke_relationship(relationship_id),
+            lambda _: (self.inform("已解绑该住户。"), self.load_family_accounts()),
         )
 
     def diagnose(self):

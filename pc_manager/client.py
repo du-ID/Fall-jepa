@@ -505,6 +505,20 @@ class CloudClient:
     def residents(self):
         return self._list("residents")
 
+    def family_accounts(self, *, keyword=None, page=1, page_size=50):
+        query = {"page": page, "page_size": page_size}
+        if keyword:
+            query["keyword"] = keyword
+        return self._request("GET", f"/family/accounts?{urlencode(query)}")
+
+    def create_family_account(self, payload):
+        return self._request("POST", "/family/accounts", payload)
+
+    def revoke_relationship(self, relationship_id, reason="管理端解绑"):
+        return self._request(
+            "POST", f"/family/relationships/{relationship_id}/revoke", {"reason": reason}
+        )
+
     def alarm_rules(self):
         return self._list("alarm_rules")
 
