@@ -519,6 +519,14 @@ class CloudClient:
             "POST", f"/family/relationships/{relationship_id}/revoke", {"reason": reason}
         )
 
+    def device_risk_history(self, device_id, *, minutes=60, bucket_seconds=60):
+        query = urlencode({"minutes": minutes, "bucket_seconds": bucket_seconds})
+        return self._request("GET", f"/devices/{device_id}/risk-history?{query}")
+
+    def device_status_history(self, device_id, *, minutes=60, bucket_seconds=60):
+        query = urlencode({"minutes": minutes, "bucket_seconds": bucket_seconds})
+        return self._request("GET", f"/devices/{device_id}/status-history?{query}")
+
     def alarm_rules(self):
         return self._list("alarm_rules")
 

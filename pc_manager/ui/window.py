@@ -140,7 +140,7 @@ class Window(QFrame):
         self.navigation = {}
         for group, items in (
             ("值班", (("dashboard", "值班总览"), ("live", "实时监控"), ("rooms", "多画面"), ("alarms", "告警中心"), ("board", "处置看板"), ("history", "事件历史"))),
-            ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("reports", "报告中心"))),
+            ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("device_trends", "设备趋势"), ("reports", "报告中心"))),
             ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("app_releases", "App 版本"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
         ):
             caption = label(group, "eyebrow")
@@ -1073,6 +1073,23 @@ class Window(QFrame):
         self.run(
             lambda: controller.cloud.revoke_relationship(relationship_id),
             lambda _: (self.inform("已解绑该住户。"), self.load_family_accounts()),
+        )
+
+    def load_device_trends(self):
+        controller = self.require_cloud()
+        device_id = self.pages.trend_device.currentData()
+        minutes = self.pages.trend_range.currentData() or 60
+        if not controller or not device_id:
+            self.inform("请选择设备，并先连接 Cloud。")
+            return
+        self.run(
+            lambda: (
+                controller.cloud.device_risk_history(device_id, minutes=minutes, bucket_seconds=60),
+                controller.cloud.device_status_history(device_id, minutes=minutes, bucket_seconds=60),
+            ),
+            lambda pair: self.pages.update_trend_charts(pair[0], pair[1]),
+            lambda exc: self.inform(f"加载失败：{exc}"),
+            locked=False,
         )
 
     def diagnose(self):

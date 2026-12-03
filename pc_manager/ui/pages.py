@@ -2,8 +2,9 @@
 
 from datetime import datetime
 
-from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QDateTime, QSignalBlocker, Qt
+from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtCharts import QChart, QChartView, QDateTimeAxis, QLineSeries, QValueAxis
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget,
 )
@@ -91,6 +92,7 @@ class Pages:
         self.make_alarm_rules()
         self.make_audit()
         self.make_app_releases()
+        self.make_device_trends()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -545,6 +547,85 @@ class Pages:
             f"共 {self.app_release_total} 条。" if rows else "尚未加载。点击「刷新」查看已登记版本。"
         )
 
+    def make_device_trends(self):
+        layout = self.add("device_trends", "设备趋势", "按设备查看近段时间的风险峰值曲线与运行状态（CPU）。")
+        bar = QHBoxLayout()
+        bar.addWidget(label("设备", "muted"))
+        self.trend_device = combo([])
+        self.trend_device.setMinimumWidth(240)
+        bar.addWidget(self.trend_device)
+        bar.addWidget(label("时间范围", "muted"))
+        self.trend_range = combo([(30, "近 30 分钟"), (60, "近 1 小时"), (360, "近 6 小时"), (1440, "近 24 小时")])
+        bar.addWidget(self.trend_range)
+        bar.addWidget(button("加载", self.window.load_device_trends, primary=True))
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.trend_note = label("选择设备后点击「加载」。", "muted")
+        layout.addWidget(self.trend_note)
+        charts = QHBoxLayout()
+        self.risk_chart = QChart()
+        self.risk_chart.setTitle("风险峰值曲线")
+        self.runtime_chart = QChart()
+        self.runtime_chart.setTitle("CPU 运行状态")
+        for chart in (self.risk_chart, self.runtime_chart):
+            chart.legend().setVisible(True)
+            view = QChartView(chart)
+            view.setRenderHint(QPainter.RenderHint.Antialiasing)
+            view.setMinimumHeight(260)
+            charts.addWidget(view, 1)
+        layout.addLayout(charts, 1)
+
+    def render_device_trends(self, state):
+        devices = state.get("devices", [])
+        current = self.trend_device.currentData()
+        with QSignalBlocker(self.trend_device):
+            self.trend_device.clear()
+            for item in devices:
+                self.trend_device.addItem(item.get("name") or item.get("device_id"), item.get("device_id"))
+            if current:
+                index = self.trend_device.findData(current)
+                if index >= 0:
+                    self.trend_device.setCurrentIndex(index)
+        self.trend_note.setText(f"{len(devices)} 台设备，选择后点击「加载」。" if devices else "暂无设备。")
+
+    def update_trend_charts(self, risk, runtime):
+        self._fill_chart(self.risk_chart, risk.get("items") or [], "risk", 1.0, "风险")
+        self._fill_chart(self.runtime_chart, runtime.get("items") or [], "cpu_percent", 100.0, "CPU%")
+        self.trend_note.setText(
+            f"风险样本 {risk.get('sample_count', 0)} · 运行样本 {runtime.get('sample_count', 0)} · "
+            f"bucket {risk.get('bucket_seconds', '—')}s"
+        )
+
+    def _fill_chart(self, chart, items, field, ymax, name):
+        chart.removeAllSeries()
+        for axis in list(chart.axes()):
+            chart.removeAxis(axis)
+        series = QLineSeries()
+        series.setName(name)
+        x_min = x_max = None
+        for item in items:
+            at = item.get("at")
+            value = item.get(field)
+            if at is None or value is None:
+                continue
+            series.append(float(at), float(value))
+            x_min = at if x_min is None else min(x_min, at)
+            x_max = at if x_max is None else max(x_max, at)
+        if x_min is None:
+            return
+        chart.addSeries(series)
+        axis_x = QDateTimeAxis()
+        axis_x.setFormat("HH:mm")
+        axis_x.setTickCount(max(2, min(6, len(items))))
+        axis_x.setRange(QDateTime.fromMSecsSinceEpoch(int(x_min)), QDateTime.fromMSecsSinceEpoch(int(x_max)))
+        axis_y = QValueAxis()
+        axis_y.setRange(0.0, ymax)
+        axis_y.setLabelFormat("%.2f" if ymax <= 1 else "%.0f")
+        chart.addAxis(axis_x, Qt.AlignmentFlag.AlignBottom)
+        chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
+        series.attachAxis(axis_x)
+        series.attachAxis(axis_y)
+
     def make_analytics(self):
         layout = self.add("analytics", "处置统计", "按发生日期汇总当前会话的数据。提前量仅统计已有实测数值的确认跌倒事件。")
         self.analytics = Analytics(self.window, layout)
@@ -786,6 +867,8 @@ class Pages:
             self.render_audit()
         elif key == "app_releases":
             self.render_app_releases()
+        elif key == "device_trends":
+            self.render_device_trends(state)
         elif key == "analytics":
             self.render_rows(key, self.analytics.update(state))
         elif key == "reports":
