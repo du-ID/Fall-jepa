@@ -91,6 +91,19 @@ class Settings(BaseSettings):
     smn_access_key: str | None = None
     smn_secret_key: str | None = None
 
+    # --- SMTP 邮件直发（163/QQ 授权码等；按用户邮箱精确发送，不受 FCM 限制）---
+    # 未配置时 email_provider 走 dry-run：只记日志/落库，不真发
+    email_enabled: bool = False
+    smtp_host: str | None = None
+    smtp_port: int = 465
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_from_name: str = "Fall-JEPA 监护"
+    # 邮件告警重发：未处置告警每隔 N 秒重发一次，最多 M 次
+    email_reminder_interval_seconds: int = 300
+    email_reminder_max: int = 3
+
     # --- 华为 Push Kit（PUSH_PROVIDER=huawei 时启用） ---
     # 凭据来自华为 AppGallery Connect；留空则启动时不会尝试真实推送
     huawei_push_app_id: str | None = None

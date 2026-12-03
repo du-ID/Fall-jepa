@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from . import models, push_provider, smn_provider
+from . import email_provider, models, push_provider, smn_provider
 from .config import settings
 from .db import SessionLocal
 from .distributed_lock import redis_lock
@@ -32,6 +32,67 @@ PLATFORM_LABEL = {"ANDROID": "Android", "IOS": "iOS", "HARMONYOS": "HarmonyOS"}
 # 站内 + 推送：推送失败不影响站内通知可见性
 CHANNEL_PUSH = "PUSH"
 CHANNEL_INAPP = "INAPP"
+
+# 邮件告警重发登记：alarm_id -> {emails, subject, body, count, next_at}（进程内，重启清空可接受）
+_email_reminders: dict[str, dict] = {}
+
+
+def _emails_for(db: Session, user_ids: list[str]) -> list[str]:
+    if not user_ids:
+        return []
+    rows = (
+        db.query(models.User.email)
+        .filter(models.User.user_id.in_(user_ids), models.User.email.isnot(None))
+        .all()
+    )
+    return sorted({row[0].strip().lower() for row in rows if row[0] and "@" in row[0]})
+
+
+def _send_alarm_email(db: Session, alarm: models.Alarm, *, room_name, resident_id) -> None:
+    emails = _emails_for(
+        db, recipients_for(db, alarm.organization_id, resident_id, alarm.risk_level)
+    )
+    if not emails:
+        return
+    subject = f"【Fall-JEPA】{alarm.risk_level} 跌倒告警"
+    body = (
+        f"{room_name or '未知房间'} 触发 {alarm.risk_level} 跌倒告警，请及时处置。\n"
+        f"告警编号：{alarm.alarm_id}\n"
+        f"时间：{_now().strftime('%Y-%m-%d %H:%M UTC')}"
+    )
+    email_provider.send(emails, subject, body)
+    _email_reminders[alarm.alarm_id] = {
+        "emails": emails,
+        "subject": subject,
+        "body": body,
+        "count": 1,
+        "next_at": _now() + timedelta(seconds=settings.email_reminder_interval_seconds),
+    }
+
+
+def _email_reminder_once() -> int:
+    """对未处置告警按间隔重发邮件，处置或达上限即移除。返回本轮重发数。"""
+    if not _email_reminders:
+        return 0
+    sent = 0
+    now = _now()
+    with SessionLocal() as db:
+        for alarm_id in list(_email_reminders):
+            item = _email_reminders[alarm_id]
+            alarm = db.get(models.Alarm, alarm_id)
+            if alarm is None or alarm.alarm_status == "RESOLVED":
+                _email_reminders.pop(alarm_id, None)
+                continue
+            if now < item["next_at"]:
+                continue
+            if item["count"] >= settings.email_reminder_max:
+                _email_reminders.pop(alarm_id, None)
+                continue
+            email_provider.send(item["emails"], item["subject"], item["body"])
+            item["count"] += 1
+            item["next_at"] = now + timedelta(seconds=settings.email_reminder_interval_seconds)
+            sent += 1
+    return sent
 
 
 def _now() -> datetime:
@@ -140,7 +201,7 @@ def notify_alarm_created(
 ) -> int:
     """告警创建通知。标题不含姓名，正文只带房间与等级。"""
     target = room_name or "未知房间"
-    return _add(
+    created = _add(
         db,
         organization_id=alarm.organization_id,
         user_ids=recipients_for(db, alarm.organization_id, resident_id, alarm.risk_level),
@@ -154,6 +215,8 @@ def notify_alarm_created(
         device_id=alarm.device_id,
         resident_id=resident_id,
     )
+    _send_alarm_email(db, alarm, room_name=room_name, resident_id=resident_id)
+    return created
 
 
 def notify_alarm_escalated(
@@ -615,6 +678,10 @@ async def dispatch_loop() -> None:
         try:
             # 同步 HTTP 调用放线程池，避免阻塞同进程的 Mock 推送端点导致自等待
             await asyncio.to_thread(_dispatch_once)
+            try:
+                await asyncio.to_thread(_email_reminder_once)
+            except Exception:
+                logger.exception("邮件告警重发失败")
         except asyncio.CancelledError:
             raise
         except Exception:

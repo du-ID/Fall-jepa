@@ -54,6 +54,7 @@ class RegisterByInviteRequest(BaseModel):
     username: str
     password: str
     display_name: str | None = None
+    email: str | None = Field(default=None, max_length=128)
 
 
 class FamilyApplicationRequest(BaseModel):
@@ -121,11 +122,13 @@ def _create_family_user(
     resident_id: str,
     relation: str,
     granted_by: str | None,
+    email: str | None = None,
 ) -> User:
     user = User(
         username=username,
         password_hash=hash_password(password),
         display_name=display_name,
+        email=(email.strip().lower() if email and email.strip() else None),
         role=FAMILY,
         organization_id=organization_id,
         is_active=True,
@@ -235,6 +238,7 @@ def register_by_invite(body: RegisterByInviteRequest, request: Request, db: Sess
         resident_id=invite.resident_id,
         relation=invite.relation,
         granted_by=invite.created_by,
+        email=body.email,
     )
     invite.used_by = user.user_id
     invite.used_at = datetime.now(timezone.utc)
@@ -531,6 +535,7 @@ class FamilyAccountCreateRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str
     display_name: str | None = Field(default=None, max_length=64)
+    email: str | None = Field(default=None, max_length=128)
     relation: str = "FAMILY"
 
 
@@ -648,6 +653,7 @@ def create_family_account(
         resident_id=resident.resident_id,
         relation=body.relation or "FAMILY",
         granted_by=user.user_id,
+        email=body.email,
     )
     db.commit()
     db.refresh(created)
