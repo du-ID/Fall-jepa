@@ -545,6 +545,15 @@ class CloudClient:
             query["result"] = result
         return self._request("GET", f"/audit-logs?{urlencode(query)}")
 
+    def app_install_stats(self):
+        return self._request("GET", "/app-installs/stats")
+
+    def app_install_trend(self, *, days=7, platform=None):
+        query = {"days": days}
+        if platform:
+            query["platform"] = platform
+        return self._request("GET", f"/app-installs/trend?{urlencode(query)}")
+
     def app_releases(self, *, page=1, page_size=100):
         query = urlencode({"page": page, "page_size": page_size})
         return self._request("GET", f"/app-releases?{query}")

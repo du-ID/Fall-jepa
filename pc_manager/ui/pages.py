@@ -55,6 +55,8 @@ class Pages:
         self.family_rows = []
         self.family_total = 0
         self.family_requested = False
+        self.coverage_rows = []
+        self.coverage_total = 0
         self.dashboard_signature = None
         self.table_signatures = {}
         self.rooms_signatures = {}
@@ -93,6 +95,7 @@ class Pages:
         self.make_audit()
         self.make_app_releases()
         self.make_device_trends()
+        self.make_install_coverage()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -306,7 +309,7 @@ class Pages:
             "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
             "alarm_rules": "告警规则", "audit": "审计日志", "app_releases": "App 版本",
-            "family_accounts": "家属账户",
+            "family_accounts": "家属账户", "install_versions": "版本分布",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -626,6 +629,53 @@ class Pages:
         series.attachAxis(axis_x)
         series.attachAxis(axis_y)
 
+    def make_install_coverage(self):
+        layout = self.add("install_coverage", "安装覆盖率", "按平台/版本查看安装分布与待更新数量，并展示近 7 天上报趋势。")
+        bar = QHBoxLayout()
+        bar.addWidget(button("刷新", self.window.load_install_coverage, primary=True))
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.coverage_note = label("点击「刷新」加载安装统计。", "muted")
+        layout.addWidget(self.coverage_note)
+        self.add_table(
+            layout, "install_versions",
+            ["平台", "渠道", "版本", "构建", "安装数", "占比", "最新"], stretch=1,
+        )
+        self.coverage_chart = QChart()
+        self.coverage_chart.setTitle("近 7 天上报趋势")
+        self.coverage_chart.legend().setVisible(True)
+        view = QChartView(self.coverage_chart)
+        view.setRenderHint(QPainter.RenderHint.Antialiasing)
+        view.setMinimumHeight(200)
+        layout.addWidget(view, 1)
+
+    def render_install_coverage(self):
+        out = [
+            (f"{v.get('platform')}-{v.get('channel')}-{v.get('version')}-{v.get('build_number')}", (
+                v.get("platform"), v.get("channel"), v.get("version"), v.get("build_number"),
+                v.get("installs"), f"{float(v.get('share') or 0) * 100:.1f}%",
+                "是" if v.get("is_latest") else "否",
+            ))
+            for v in self.coverage_rows
+        ]
+        self.render_rows("install_versions", out, total=self.coverage_total)
+
+    def update_install_coverage(self, stats, trend):
+        self.coverage_rows = stats.get("versions") or []
+        self.coverage_total = stats.get("total_installs") or 0
+        self.render_install_coverage()
+        self.coverage_note.setText(
+            f"总安装 {stats.get('total_installs', 0)} · 近 7 天活跃 {stats.get('active_7d', 0)} · "
+            f"待更新 {stats.get('outdated_installs', 0)}"
+        )
+        items = []
+        for day in trend.get("days") or []:
+            ms = QDateTime.fromString(str(day.get("date")), "yyyy-MM-dd").toMSecsSinceEpoch()
+            if ms > 0:
+                items.append({"at": ms, "devices": day.get("devices", 0)})
+        ymax = max([1.0] + [float(i["devices"]) for i in items])
+        self._fill_chart(self.coverage_chart, items, "devices", ymax, "上报设备数")
+
     def make_analytics(self):
         layout = self.add("analytics", "处置统计", "按发生日期汇总当前会话的数据。提前量仅统计已有实测数值的确认跌倒事件。")
         self.analytics = Analytics(self.window, layout)
@@ -867,6 +917,8 @@ class Pages:
             self.render_audit()
         elif key == "app_releases":
             self.render_app_releases()
+        elif key == "install_coverage":
+            self.render_install_coverage()
         elif key == "device_trends":
             self.render_device_trends(state)
         elif key == "analytics":
@@ -950,6 +1002,7 @@ class Pages:
                 "audit": "尚未加载审计日志。",
                 "app_releases": "尚未加载版本列表。",
                 "family_accounts": "暂无家属账户。",
+                "install_versions": "尚未加载版本分布。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:
