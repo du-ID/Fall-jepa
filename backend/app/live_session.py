@@ -75,8 +75,8 @@ def verify_token(token: str) -> dict:
     return payload
 
 
-def build_preview_url(device_id: str, token: str) -> str:
-    base = settings.live_stream_base_url.rstrip("/")
+def build_preview_url(device_id: str, token: str, edge_base_url: str | None = None) -> str:
+    base = (edge_base_url or settings.live_stream_base_url).rstrip("/")
     return f"{base}/live.mjpg?device_id={quote(device_id)}&token={quote(token)}"
 
 

@@ -45,6 +45,7 @@ class CreateDeviceRequest(BaseModel):
     device_type: Literal["EDGE", "PC", "MOBILE"] = "EDGE"
     platform: str | None = Field(default=None, max_length=32)
     cameras: list | None = None
+    edge_base_url: str | None = Field(default=None, max_length=255)
 
 
 class UpdateDeviceRequest(BaseModel):
@@ -53,6 +54,7 @@ class UpdateDeviceRequest(BaseModel):
     organization_id: str | None = None
     room_id: str | None = None
     cameras: list | None = None
+    edge_base_url: str | None = Field(default=None, max_length=255)
 
 
 def _device_dict(
@@ -86,6 +88,7 @@ def _device_dict(
         "risk": state.risk if state else None,
         "risk_level": state.risk_level if state else None,
         "cameras": device.cameras or [],
+        "edge_base_url": device.edge_base_url,
     }
 
 

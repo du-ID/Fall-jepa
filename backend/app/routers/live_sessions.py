@@ -267,7 +267,7 @@ def create_live_session(
     token, expires_at = live_session.issue_token(session)
     data = live_session_dict(session, viewers)
     data["token"] = token
-    data["preview_url"] = live_session.build_preview_url(device_id, token)
+    data["preview_url"] = live_session.build_preview_url(device_id, token, device.edge_base_url)
     data["token_expires_at"] = expires_at
     return ok(data)
 

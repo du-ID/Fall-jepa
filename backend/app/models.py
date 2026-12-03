@@ -46,6 +46,7 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 摄像头通道（JSON 列表）；由设备登记/管理员维护，供值班台按房间展示
     cameras: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    edge_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
