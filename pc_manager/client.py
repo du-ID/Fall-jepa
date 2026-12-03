@@ -554,6 +554,15 @@ class CloudClient:
             query["result"] = result
         return self._request("GET", f"/audit-logs?{urlencode(query)}")
 
+    def push_stats(self):
+        return self._request("GET", "/push/stats")
+
+    def get_notification_preferences(self):
+        return self._request("GET", "/notification-preferences")
+
+    def update_notification_preferences(self, payload):
+        return self._request("PUT", "/notification-preferences", payload)
+
     def app_install_stats(self):
         return self._request("GET", "/app-installs/stats")
 

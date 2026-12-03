@@ -143,7 +143,7 @@ class Window(QFrame):
         for group, items in (
             ("值班", (("dashboard", "值班总览"), ("live", "实时监控"), ("rooms", "多画面"), ("alarms", "告警中心"), ("board", "处置看板"), ("history", "事件历史"))),
             ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("device_trends", "设备趋势"), ("reports", "报告中心"))),
-            ("管理", (("devices", "设备管理"), ("device_commands", "设备命令"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("app_releases", "App 版本"), ("install_coverage", "安装覆盖率"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
+            ("管理", (("devices", "设备管理"), ("device_commands", "设备命令"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("app_releases", "App 版本"), ("install_coverage", "安装覆盖率"), ("push_center", "推送与通知"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
         ):
             caption = label(group, "eyebrow")
             caption.setContentsMargins(10, 6, 0, 2)
@@ -1109,6 +1109,40 @@ class Window(QFrame):
             lambda: controller.cloud.device_commands(device_id),
             lambda data: self.pages.update_command_history(data.get("items") or []),
             lambda exc: self.inform(f"加载失败：{exc}"),
+            locked=False,
+        )
+
+    def load_push_stats(self):
+        controller = self.require_cloud()
+        if not controller:
+            return
+        self.run(
+            lambda: controller.cloud.push_stats(),
+            self.pages.render_push_stats,
+            lambda exc: self.pages.push_stats_note.setText(f"推送统计加载失败：{exc}"),
+            locked=False,
+        )
+
+    def load_notification_prefs(self):
+        controller = self.require_cloud()
+        if not controller:
+            return
+        self.run(
+            lambda: controller.cloud.get_notification_preferences(),
+            self.pages.fill_notification_prefs,
+            locked=False,
+        )
+
+    def save_notification_prefs(self):
+        controller = self.require_cloud()
+        if not controller:
+            self.inform("请先连接 Cloud。")
+            return
+        payload = self.pages.collect_notification_prefs()
+        self.run(
+            lambda: controller.cloud.update_notification_preferences(payload),
+            lambda _: self.inform("推送偏好已保存。"),
+            lambda exc: self.inform(f"保存失败：{exc}"),
             locked=False,
         )
 

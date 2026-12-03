@@ -58,6 +58,7 @@ class Pages:
         self.coverage_rows = []
         self.coverage_total = 0
         self.command_rows = []
+        self.push_requested = False
         self.dashboard_signature = None
         self.table_signatures = {}
         self.rooms_signatures = {}
@@ -98,6 +99,7 @@ class Pages:
         self.make_device_trends()
         self.make_install_coverage()
         self.make_device_commands()
+        self.make_push_center()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -684,6 +686,76 @@ class Pages:
         self.render_rows("device_commands", rows, total=len(rows))
         self.cmd_note.setText(f"共 {len(rows)} 条命令记录。")
 
+    def make_push_center(self):
+        layout = self.add("push_center", "推送与通知", "查看推送投递统计（管理员），并设置个人推送偏好；站内通知不受偏好影响。")
+        bar = QHBoxLayout()
+        bar.addWidget(button("刷新统计", self.window.load_push_stats, primary=True))
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.push_stats_note = label("尚未加载推送统计。", "muted")
+        self.push_stats_note.setWordWrap(True)
+        layout.addWidget(self.push_stats_note)
+        layout.addWidget(label("我的推送偏好（静音后仅影响 App 推送，站内通知照常）", "muted"))
+        grid = QGridLayout()
+        self.pref_types = QLineEdit()
+        self.pref_types.setPlaceholderText("逗号分隔：ALARM_CREATED,ALARM_ESCALATED,DEVICE_OFFLINE,APP_UPDATE")
+        self.pref_levels = QLineEdit()
+        self.pref_levels.setPlaceholderText("逗号分隔：CRITICAL,WARNING,SAFE")
+        self.pref_qs = QLineEdit()
+        self.pref_qs.setPlaceholderText("免打扰开始小时 0-23（可空）")
+        self.pref_qe = QLineEdit()
+        self.pref_qe.setPlaceholderText("免打扰结束小时 0-23（可空）")
+        grid.addWidget(label("静音类型", "muted"), 0, 0)
+        grid.addWidget(self.pref_types, 0, 1)
+        grid.addWidget(label("静音等级", "muted"), 1, 0)
+        grid.addWidget(self.pref_levels, 1, 1)
+        grid.addWidget(label("免打扰开始", "muted"), 2, 0)
+        grid.addWidget(self.pref_qs, 2, 1)
+        grid.addWidget(label("免打扰结束", "muted"), 3, 0)
+        grid.addWidget(self.pref_qe, 3, 1)
+        layout.addLayout(grid)
+        bar2 = QHBoxLayout()
+        bar2.addStretch()
+        bar2.addWidget(button("保存偏好", self.window.save_notification_prefs, primary=True))
+        layout.addLayout(bar2)
+        layout.addStretch()
+
+    def render_push_center(self):
+        if not self.push_requested:
+            self.push_requested = True
+            self.window.load_push_stats()
+            self.window.load_notification_prefs()
+
+    def render_push_stats(self, data):
+        notifications = data.get("notifications", {})
+        deliveries = data.get("deliveries", {})
+        tokens = data.get("tokens", {})
+        self.push_stats_note.setText(
+            f"通知：总 {notifications.get('total', 0)} · 未读 {notifications.get('unread', 0)} · 按状态 {notifications.get('by_status', {})}\n"
+            f"投递：总 {deliveries.get('total', 0)} · 失败率 {round(float(deliveries.get('failure_rate', 0)) * 100, 1)}% · "
+            f"重试中 {deliveries.get('retrying', 0)} · 按状态 {deliveries.get('by_status', {})}\n"
+            f"Token：活跃 {tokens.get('active', 0)} · 活跃用户 {tokens.get('active_users', 0)}"
+        )
+
+    def fill_notification_prefs(self, data):
+        self.pref_types.setText(", ".join(data.get("muted_types") or []))
+        self.pref_levels.setText(", ".join(data.get("muted_levels") or []))
+        self.pref_qs.setText("" if data.get("quiet_start_hour") is None else str(data.get("quiet_start_hour")))
+        self.pref_qe.setText("" if data.get("quiet_end_hour") is None else str(data.get("quiet_end_hour")))
+
+    def collect_notification_prefs(self):
+        def split(text):
+            return [item.strip() for item in text.split(",") if item.strip()]
+
+        quiet_start = self.pref_qs.text().strip()
+        quiet_end = self.pref_qe.text().strip()
+        return {
+            "muted_types": split(self.pref_types.text()),
+            "muted_levels": split(self.pref_levels.text()),
+            "quiet_start_hour": int(quiet_start) if quiet_start else None,
+            "quiet_end_hour": int(quiet_end) if quiet_end else None,
+        }
+
     def make_install_coverage(self):
         layout = self.add("install_coverage", "安装覆盖率", "按平台/版本查看安装分布与待更新数量，并展示近 7 天上报趋势。")
         bar = QHBoxLayout()
@@ -974,6 +1046,8 @@ class Pages:
             self.render_app_releases()
         elif key == "install_coverage":
             self.render_install_coverage()
+        elif key == "push_center":
+            self.render_push_center()
         elif key == "device_commands":
             self.render_device_commands(state)
         elif key == "device_trends":
