@@ -212,8 +212,10 @@ private fun FallJepaApp(
     LaunchedEffect(state.booting, state.signedOut, notificationsEnabled, state.socketConnected) {
         if (!BuildConfig.OFFLINE_DEMO && !state.booting && !state.signedOut && notificationsEnabled) BackgroundPush.register(context)
     }
-    LaunchedEffect(state.booting, state.signedOut) {
-        if (!BuildConfig.OFFLINE_DEMO && !state.booting && !state.signedOut) AppInstallReporter.report(context)
+    LaunchedEffect(state.booting, state.signedOut, state.user?.userId) {
+        if (!BuildConfig.OFFLINE_DEMO && !state.booting && !state.signedOut && state.user != null) {
+            AppInstallReporter.report(context)
+        }
     }
     LaunchedEffect(Unit) {
         if (!BuildConfig.OFFLINE_DEMO) {

@@ -2,6 +2,7 @@ package com.falljepa.mobile.data
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import com.falljepa.mobile.BuildConfig
 import com.falljepa.mobile.network.AppUpdateCheckDto
 import com.falljepa.mobile.network.InstallReportRequest
@@ -41,7 +42,7 @@ object AppInstallReporter {
     fun report(context: Context) {
         val ctx = context.applicationContext
         scope.launch {
-            repo.reportAppInstall(
+            val result = repo.reportAppInstall(
                 InstallReportRequest(
                     installKey = installKey(ctx),
                     platform = "ANDROID",
@@ -52,6 +53,7 @@ object AppInstallReporter {
                     deviceModel = Build.MODEL,
                 ),
             )
+            Log.i("AppInstall", "report result=$result")
         }
     }
 
