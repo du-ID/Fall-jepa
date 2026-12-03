@@ -314,6 +314,7 @@ def family_account_dialog(parent, residents):
     password = QLineEdit("")
     password.setEchoMode(QLineEdit.EchoMode.Password)
     display = QLineEdit("")
+    email = QLineEdit("")
     relation = QComboBox()
     relation.addItems(["FAMILY", "RELATIVE", "GUARDIAN"])
 
@@ -322,6 +323,7 @@ def family_account_dialog(parent, residents):
         "username": FormField(form, "登录账号", username),
         "password": FormField(form, "初始密码", password),
         "display": FormField(form, "显示名称（可空）", display),
+        "email": FormField(form, "邮箱（选填，用于接收告警）", email),
         "relation": FormField(form, "关系", relation),
     }
     layout.addLayout(form)
@@ -339,11 +341,16 @@ def family_account_dialog(parent, residents):
         if len(pwd) < 8 or not any(c.isalpha() for c in pwd) or not any(c.isdigit() for c in pwd):
             entries["password"].set_error("至少 8 位，且需同时包含字母和数字")
             return
+        email_text = email.text().strip()
+        if email_text and "@" not in email_text:
+            entries["email"].set_error("邮箱格式不正确")
+            return
         result["payload"] = {
             "resident_id": rid,
             "username": username.text().strip(),
             "password": pwd,
             "display_name": display.text().strip() or None,
+            "email": email_text or None,
             "relation": relation.currentText(),
         }
         dialog.accept()

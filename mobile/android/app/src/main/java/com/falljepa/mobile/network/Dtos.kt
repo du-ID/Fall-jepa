@@ -40,6 +40,7 @@ data class RegisterByInviteRequest(
     @SerializedName("username") val username: String,
     @SerializedName("password") val password: String,
     @SerializedName("display_name") val displayName: String? = null,
+    @SerializedName("email") val email: String? = null,
 )
 
 data class LoginData(

@@ -101,9 +101,9 @@ class FallJepaRepository {
         }
 
     suspend fun registerByInvite(
-        code: String, username: String, password: String, displayName: String? = null,
+        code: String, username: String, password: String, displayName: String? = null, email: String? = null,
     ): Outcome<SessionUser> =
-        call { api.registerByInvite(RegisterByInviteRequest(code, username, password, displayName)) }.let { r ->
+        call { api.registerByInvite(RegisterByInviteRequest(code, username, password, displayName, email)) }.let { r ->
             when (r) {
                 is Outcome.Ok -> {
                     val user = r.value.user.toModel()

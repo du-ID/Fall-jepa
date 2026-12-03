@@ -59,7 +59,7 @@ fun LoginScreen(
     signingIn: Boolean,
     error: String?,
     onSignIn: (String, String) -> Unit,
-    onRegisterByInvite: (code: String, username: String, password: String, displayName: String) -> Unit,
+    onRegisterByInvite: (code: String, username: String, password: String, displayName: String, email: String) -> Unit,
     onOpenDemo: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -69,12 +69,13 @@ fun LoginScreen(
     var inviteMode by rememberSaveable { mutableStateOf(false) }
     var inviteCode by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
 
     val ready = !signingIn && username.isNotBlank() && password.isNotBlank() &&
         (!inviteMode || inviteCode.isNotBlank())
     val submit: () -> Unit = {
         if (ready) {
-            if (inviteMode) onRegisterByInvite(inviteCode, username, password, displayName)
+            if (inviteMode) onRegisterByInvite(inviteCode, username, password, displayName, email)
             else onSignIn(username, password)
         }
     }
@@ -128,6 +129,13 @@ fun LoginScreen(
                 value = displayName,
                 onValueChange = { displayName = it },
                 label = "昵称（选填）",
+                imeAction = ImeAction.Next,
+            )
+            Spacer(Modifier.height(12.dp))
+            LoginField(
+                value = email,
+                onValueChange = { email = it },
+                label = "邮箱（选填，用于接收告警）",
                 imeAction = ImeAction.Done,
                 onDone = submit,
             )
