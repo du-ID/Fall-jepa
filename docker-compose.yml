@@ -15,6 +15,7 @@ services:
       - "8000"
     volumes:
       - falljepa-data:/data
+      - ./static:/app/backend/app/static
     environment:
       TZ: Asia/Shanghai
     stop_grace_period: 30s
