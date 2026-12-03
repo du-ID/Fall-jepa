@@ -56,7 +56,7 @@ def record(
                     actor_user_id=actor_user_id,
                     actor_role=actor_role,
                     organization_id=organization_id,
-                    action=action,
+                    action=(action or "")[:64],
                     resource_type=resource_type,
                     resource_id=resource_id,
                     result=result,

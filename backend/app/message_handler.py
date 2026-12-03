@@ -272,13 +272,22 @@ def _event_created(db: Session, msg: EventCreatedMessage) -> dict:
         return {"event_id": str(p.event_id), "effect": "deduplicated"}
 
     device = _get_or_create_device(db, msg.device_id)
+    room_id = str(p.room_id) if p.room_id else (device.room_id or None)
+    resident_id = str(p.resident_id) if p.resident_id else None
+    if resident_id is None and room_id:
+        resident = (
+            db.query(models.Resident)
+            .filter(models.Resident.room_id == room_id)
+            .first()
+        )
+        resident_id = str(resident.resident_id) if resident else None
     event = models.Event(
         event_id=str(p.event_id),
         device_id=str(msg.device_id),
         organization_id=device.organization_id,
         camera_id=str(p.camera_id) if p.camera_id else None,
-        resident_id=str(p.resident_id) if p.resident_id else None,
-        room_id=str(p.room_id) if p.room_id else None,
+        resident_id=resident_id,
+        room_id=room_id,
         risk=p.risk,
         risk_level=p.risk_level.value,
         model_version=p.model_version,
