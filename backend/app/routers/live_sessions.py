@@ -50,6 +50,8 @@ class CreateLiveSessionRequest(BaseModel):
     height: int | None = None
     fps: int | None = None
     quality: int | None = None
+    # 多摄像头设备的通道选择；单摄像头/未指定时忽略
+    camera_id: str | None = None
 
 
 class RecordingReport(BaseModel):
@@ -267,7 +269,8 @@ def create_live_session(
     token, expires_at = live_session.issue_token(session)
     data = live_session_dict(session, viewers)
     data["token"] = token
-    data["preview_url"] = live_session.build_preview_url(device_id, token, device.edge_base_url)
+    camera_id = body.camera_id if body else None
+    data["preview_url"] = live_session.build_preview_url(device_id, token, device.edge_base_url, camera_id)
     data["token_expires_at"] = expires_at
     return ok(data)
 

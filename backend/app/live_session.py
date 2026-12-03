@@ -75,9 +75,12 @@ def verify_token(token: str) -> dict:
     return payload
 
 
-def build_preview_url(device_id: str, token: str, edge_base_url: str | None = None) -> str:
+def build_preview_url(device_id: str, token: str, edge_base_url: str | None = None, camera_id: str | None = None) -> str:
     base = (edge_base_url or settings.live_stream_base_url).rstrip("/")
-    return f"{base}/live.mjpg?device_id={quote(device_id)}&token={quote(token)}"
+    url = f"{base}/live.mjpg?device_id={quote(device_id)}&token={quote(token)}"
+    if camera_id:
+        url += f"&camera_id={quote(camera_id)}"
+    return url
 
 
 def build_recording_url(device_id: str, session_id: str, token: str) -> str:
