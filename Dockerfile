@@ -15,7 +15,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STORAGE_DIR=/data/storage
 
 # tzdata：代码里 ZoneInfo("Asia/Shanghai") 需要时区数据库
-RUN apt-get update \
+RUN sed -i 's|deb.debian.org|mirrors.huaweicloud.com|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends tzdata ca-certificates \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
     && echo $TZ > /etc/timezone \
@@ -30,8 +31,8 @@ WORKDIR /app
 # 先装依赖，利用 Docker 层缓存（改业务代码不重装依赖）
 COPY common/sdk/python /app/common/sdk/python
 COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install -r /app/backend/requirements.txt \
-    && pip install /app/common/sdk/python
+RUN pip install -i https://mirrors.huaweicloud.com/repository/pypi/simple -r /app/backend/requirements.txt \
+    && pip install -i https://mirrors.huaweicloud.com/repository/pypi/simple /app/common/sdk/python
 
 COPY --chown=10001:10001 backend /app/backend
 
