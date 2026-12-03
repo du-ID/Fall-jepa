@@ -57,6 +57,7 @@ class Pages:
         self.family_requested = False
         self.coverage_rows = []
         self.coverage_total = 0
+        self.command_rows = []
         self.dashboard_signature = None
         self.table_signatures = {}
         self.rooms_signatures = {}
@@ -96,6 +97,7 @@ class Pages:
         self.make_app_releases()
         self.make_device_trends()
         self.make_install_coverage()
+        self.make_device_commands()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -309,7 +311,7 @@ class Pages:
             "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
             "alarm_rules": "告警规则", "audit": "审计日志", "app_releases": "App 版本",
-            "family_accounts": "家属账户", "install_versions": "版本分布",
+            "family_accounts": "家属账户", "install_versions": "版本分布", "device_commands": "设备命令",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -629,6 +631,59 @@ class Pages:
         series.attachAxis(axis_x)
         series.attachAxis(axis_y)
 
+    def make_device_commands(self):
+        layout = self.add("device_commands", "设备命令", "向在线设备下发 PING / 重启推理 / 更新配置命令，并跟踪回执状态。")
+        bar = QHBoxLayout()
+        bar.addWidget(label("设备", "muted"))
+        self.cmd_device = combo([])
+        self.cmd_device.setMinimumWidth(240)
+        bar.addWidget(self.cmd_device)
+        bar.addWidget(label("命令", "muted"))
+        self.cmd_type = combo([("PING", "PING 心跳"), ("RESTART_INFERENCE", "重启推理"), ("UPDATE_CONFIG", "更新配置")])
+        bar.addWidget(self.cmd_type)
+        self.cmd_params = QLineEdit()
+        self.cmd_params.setPlaceholderText('参数 JSON（可选），如 {"min_risk":0.8}')
+        bar.addWidget(self.cmd_params, 1)
+        bar.addWidget(button("下发", self.window.send_device_command, primary=True))
+        bar.addWidget(button("刷新历史", self.window.load_device_commands))
+        layout.addLayout(bar)
+        self.cmd_note = label("选择在线设备后下发；离线设备会被后端拒绝（DEVICE_OFFLINE）。", "muted")
+        layout.addWidget(self.cmd_note)
+        self.add_table(
+            layout, "device_commands",
+            ["命令编号", "类型", "状态", "下发时间", "结果", "消息"], stretch=1,
+        )
+
+    def render_device_commands(self, state):
+        devices = state.get("devices", [])
+        current = self.cmd_device.currentData()
+        with QSignalBlocker(self.cmd_device):
+            self.cmd_device.clear()
+            for item in devices:
+                label_text = f'{item.get("name") or item.get("device_id")}（{item.get("device_status")}）'
+                self.cmd_device.addItem(label_text, item.get("device_id"))
+            if current:
+                index = self.cmd_device.findData(current)
+                if index >= 0:
+                    self.cmd_device.setCurrentIndex(index)
+        if not devices:
+            self.cmd_note.setText("暂无设备。")
+
+    def update_command_history(self, items):
+        rows = [
+            (c.get("command_id"), (
+                (c.get("command_id") or "")[:8],
+                c.get("command_type"),
+                c.get("status"),
+                TableCell(local_time(c.get("issued_at")), c.get("issued_at")),
+                c.get("result") or c.get("error_code") or "—",
+                c.get("message") or "—",
+            ))
+            for c in items
+        ]
+        self.render_rows("device_commands", rows, total=len(rows))
+        self.cmd_note.setText(f"共 {len(rows)} 条命令记录。")
+
     def make_install_coverage(self):
         layout = self.add("install_coverage", "安装覆盖率", "按平台/版本查看安装分布与待更新数量，并展示近 7 天上报趋势。")
         bar = QHBoxLayout()
@@ -919,6 +974,8 @@ class Pages:
             self.render_app_releases()
         elif key == "install_coverage":
             self.render_install_coverage()
+        elif key == "device_commands":
+            self.render_device_commands(state)
         elif key == "device_trends":
             self.render_device_trends(state)
         elif key == "analytics":
@@ -1003,6 +1060,7 @@ class Pages:
                 "app_releases": "尚未加载版本列表。",
                 "family_accounts": "暂无家属账户。",
                 "install_versions": "尚未加载版本分布。",
+                "device_commands": "暂无命令记录。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:

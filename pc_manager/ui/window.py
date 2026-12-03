@@ -1,5 +1,7 @@
 """Desktop application shell and orchestration."""
 
+import json
+
 from contextlib import suppress
 from pathlib import Path
 from threading import Event, Lock
@@ -141,7 +143,7 @@ class Window(QFrame):
         for group, items in (
             ("值班", (("dashboard", "值班总览"), ("live", "实时监控"), ("rooms", "多画面"), ("alarms", "告警中心"), ("board", "处置看板"), ("history", "事件历史"))),
             ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("device_trends", "设备趋势"), ("reports", "报告中心"))),
-            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("app_releases", "App 版本"), ("install_coverage", "安装覆盖率"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
+            ("管理", (("devices", "设备管理"), ("device_commands", "设备命令"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("app_releases", "App 版本"), ("install_coverage", "安装覆盖率"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
         ):
             caption = label(group, "eyebrow")
             caption.setContentsMargins(10, 6, 0, 2)
@@ -1073,6 +1075,41 @@ class Window(QFrame):
         self.run(
             lambda: controller.cloud.revoke_relationship(relationship_id),
             lambda _: (self.inform("已解绑该住户。"), self.load_family_accounts()),
+        )
+
+    def send_device_command(self):
+        controller = self.require_cloud()
+        device_id = self.pages.cmd_device.currentData()
+        command_type = self.pages.cmd_type.currentData()
+        if not controller or not device_id:
+            self.inform("请选择设备并连接 Cloud。")
+            return
+        parameters = None
+        raw = self.pages.cmd_params.text().strip()
+        if raw:
+            try:
+                parameters = json.loads(raw)
+            except Exception:
+                self.inform("参数不是合法 JSON。")
+                return
+        self.run(
+            lambda: controller.cloud.create_device_command(device_id, command_type, parameters),
+            lambda _: (self.inform("命令已下发。"), self.load_device_commands()),
+            lambda exc: self.inform(f"下发失败：{exc}"),
+            locked=False,
+        )
+
+    def load_device_commands(self):
+        controller = self.require_cloud()
+        device_id = self.pages.cmd_device.currentData()
+        if not controller or not device_id:
+            self.inform("请选择设备并连接 Cloud。")
+            return
+        self.run(
+            lambda: controller.cloud.device_commands(device_id),
+            lambda data: self.pages.update_command_history(data.get("items") or []),
+            lambda exc: self.inform(f"加载失败：{exc}"),
+            locked=False,
         )
 
     def load_install_coverage(self):

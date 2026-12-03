@@ -527,6 +527,15 @@ class CloudClient:
         query = urlencode({"minutes": minutes, "bucket_seconds": bucket_seconds})
         return self._request("GET", f"/devices/{device_id}/status-history?{query}")
 
+    def create_device_command(self, device_id, command_type, parameters=None):
+        body = {"command_type": command_type}
+        if parameters:
+            body["parameters"] = parameters
+        return self._request("POST", f"/devices/{device_id}/commands", body)
+
+    def device_commands(self, device_id, *, limit=20):
+        return self._request("GET", f"/devices/{device_id}/commands?{urlencode({'limit': limit})}")
+
     def alarm_rules(self):
         return self._list("alarm_rules")
 
