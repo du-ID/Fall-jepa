@@ -203,9 +203,12 @@ def _risk_update(db: Session, msg: RiskUpdateMessage) -> dict:
             )
             .all()
         )
+        hit_ratio = getattr(rule, "sustained_min_hit_ratio", 1.0)
+        hit_ratio = 1.0 if hit_ratio is None else float(hit_ratio)
+        hits = sum(1 for sample in samples if sample.risk >= rule.min_risk)
         covered = (
             len(samples) >= 2
-            and min(sample.risk for sample in samples) >= rule.min_risk
+            and hits / len(samples) >= hit_ratio
             and (inferred_at - min(sample.inferred_at for sample in samples))
             >= sustained * 1000
         )

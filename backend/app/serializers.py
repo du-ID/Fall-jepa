@@ -197,6 +197,7 @@ def alarm_rule_dict(rule: models.AlarmRule) -> dict:
         "min_risk": rule.min_risk,
         "cooldown_seconds": rule.cooldown_seconds,
         "sustained_seconds": rule.sustained_seconds,
+        "sustained_min_hit_ratio": rule.sustained_min_hit_ratio,
         "escalate_after_seconds": rule.escalate_after_seconds,
         "escalate_to_role": rule.escalate_to_role,
         "escalation_levels": rule.escalation_levels or [],

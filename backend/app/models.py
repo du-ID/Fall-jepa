@@ -268,6 +268,7 @@ class AlarmRule(Base):
     cooldown_seconds: Mapped[int] = mapped_column(Integer, default=300)
     # 持续风险窗口：最近 N 秒采样均达到 min_risk 时创建无事件告警；None/0 关闭
     sustained_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sustained_min_hit_ratio: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")
     escalate_after_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     escalate_to_role: Mapped[str] = mapped_column(String(32), default="ORGANIZATION_ADMIN")
     # 多级升级：[{after_seconds, target_role}]，为空时沿用上面的单级字段

@@ -122,6 +122,7 @@ def alarm_rule_dialog(parent, rule=None):
     min_risk = QLineEdit(str(rule.get("min_risk", 0.7)))
     cooldown = QLineEdit(str(rule.get("cooldown_seconds", 300)))
     sustained = QLineEdit("" if rule.get("sustained_seconds") is None else str(rule.get("sustained_seconds")))
+    hit_ratio = QLineEdit(str(rule.get("sustained_min_hit_ratio", 1.0)))
     escalate = QLineEdit("" if rule.get("escalate_after_seconds") is None else str(rule.get("escalate_after_seconds")))
     status = QComboBox()
     status.addItems(["ACTIVE", "INACTIVE"])
@@ -133,6 +134,7 @@ def alarm_rule_dialog(parent, rule=None):
         "min_risk": FormField(form, "最小风险 (0–1)", min_risk),
         "cooldown_seconds": FormField(form, "冷却秒数", cooldown, hint="同设备同等级在该时间内不重复告警"),
         "sustained_seconds": FormField(form, "持续秒数（可空）", sustained),
+        "sustained_min_hit_ratio": FormField(form, "达标占比 (0–1，1=严格)", hit_ratio, hint="窗口内达到最小风险的采样占比阈值"),
         "escalate_after_seconds": FormField(form, "升级秒数（可空）", escalate),
         "status": FormField(form, "状态", status),
     }
@@ -173,12 +175,17 @@ def alarm_rule_dialog(parent, rule=None):
         if isinstance(esc, tuple):
             entries["escalate_after_seconds"].set_error(esc[1])
             return
+        ratio = parse("sustained_min_hit_ratio", hit_ratio.text(), integer=False, high=1)
+        if isinstance(ratio, tuple):
+            entries["sustained_min_hit_ratio"].set_error(ratio[1])
+            return
         result["payload"] = {
             "name": name.text().strip(),
             "risk_level": level.currentText(),
             "min_risk": risk,
             "cooldown_seconds": cd,
             "sustained_seconds": sus,
+            "sustained_min_hit_ratio": ratio,
             "escalate_after_seconds": esc,
             "status": status.currentText(),
         }
