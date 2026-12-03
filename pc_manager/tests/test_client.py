@@ -78,6 +78,7 @@ class CloudStreamTest(unittest.TestCase):
             ("POST", "/devices/device/live-sessions"), ("GET", "/live-sessions/session"),
             ("POST", "/live-sessions/session/leave"),
         ])
+        self.assertEqual(request.call_args_list[0].args[2], {"camera_id": "camera"})
 
     def test_live_session_is_released_when_canceled(self):
         stop = Event()

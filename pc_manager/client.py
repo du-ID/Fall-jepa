@@ -651,7 +651,7 @@ class CloudClient:
 
     def live_session(self, device_id, camera_id, *, canceled=None):
         if self.config.cloud_stream:
-            return self._mjpeg_session(device_id, canceled)
+            return self._mjpeg_session(device_id, camera_id, canceled)
         data = self._request("POST", "/live/sessions", {"device_id": device_id, "camera_id": camera_id})
         try:
             base = urlsplit(self.config.base_url)
@@ -679,8 +679,9 @@ class CloudClient:
             raise ApiError(None, "INVALID_LIVE_SESSION", "云端返回的实时视频会话无效") from exc
         return data
 
-    def _mjpeg_session(self, device_id, canceled):
-        ticket = self._request("POST", self._entity_path("devices", device_id) + "/live-sessions", {})
+    def _mjpeg_session(self, device_id, camera_id, canceled):
+        body = {"camera_id": camera_id} if camera_id else {}
+        ticket = self._request("POST", self._entity_path("devices", device_id) + "/live-sessions", body)
         session_id = ticket.get("session_id")
         if not isinstance(session_id, str) or not session_id:
             raise ApiError(None, "INVALID_LIVE_SESSION", "云端未返回视频会话 ID")
