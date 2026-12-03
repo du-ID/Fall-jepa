@@ -82,6 +82,10 @@ python live_server.py --port 9100
 画面为 Pillow 绘制的模拟内容（移动人形 + 设备号 / 会话号 / UTC 时间），显著标注 `SIMULATED EDGE`，
 不代表真实推理结果。
 
+**多摄像头通道**：`preview_url` 若带 `camera_id` 查询参数，`live_server.py` 会按 `(session, camera)`
+隔离渲染流，并在画面底部标注 `camera <id>`、按通道派生不同人形颜色，便于肉眼区分。不带 `camera_id`
+时行为与旧版一致（单通道）。单测：`python simulator/tests/test_live_camera.py`。
+
 ## PC / Mobile 模拟客户端
 
 ```bash

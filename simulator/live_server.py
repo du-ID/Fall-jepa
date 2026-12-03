@@ -5,6 +5,8 @@
 
 token payload 与后端 app/live_session.py 一致：{sid, did, e, w, h, fps, q}；
 同一会话只维护一条渲染流，多个观看者共享，从而支持多人同时观看；
+多摄像头设备由 preview_url 追加 `camera_id` 查询参数选择通道：按 (session, camera)
+隔离渲染流并在画面标注通道号，不同通道派生不同人形颜色以便肉眼区分；
 供流期间同步录制 MJPEG 文件，最后一名观看者离开后回传大小与时长给云端留存。
 密钥默认与后端开发默认值一致，生产通过环境变量 LIVE_SECRET 注入。
 """
@@ -88,8 +90,9 @@ def _render_frame(
     height: int,
     fps: int,
     quality: int,
+    camera_id: str = "",
 ) -> bytes:
-    """绘制一帧模拟画面：深色房间、移动人形、设备/会话信息与时间戳。"""
+    """绘制一帧模拟画面：深色房间、移动人形、设备/会话/摄像头信息与时间戳。"""
     scale = height / 360.0
     image = Image.new("RGB", (width, height), (10, 20, 34))
     draw = ImageDraw.Draw(image)
@@ -104,6 +107,16 @@ def _render_frame(
     for y in range(0, ground, step):
         draw.line([(0, y), (width, y)], fill=(18, 34, 54), width=1)
 
+    # 按 camera_id 派生人形主色：多通道画面可肉眼区分；无 camera 时保持默认青色
+    person_color = (34, 211, 238)
+    if camera_id:
+        digest = hashlib.md5(camera_id.encode("utf-8")).digest()
+        person_color = (
+            80 + digest[0] % 160,
+            80 + digest[1] % 160,
+            80 + digest[2] % 160,
+        )
+
     # 往返移动的人形（圆形头部 + 躯干），证明是持续刷新的实时帧
     margin = int(80 * scale)
     span = max(1, width - int(160 * scale))
@@ -117,17 +130,17 @@ def _render_frame(
     )
     draw.rectangle(
         [cx - 10 * scale, (226 + bob) * scale, cx + 30 * scale, (300 + bob) * scale],
-        fill=(34, 211, 238),
+        fill=person_color,
     )
     limb = max(2, int(6 * scale))
     draw.line(
         [(cx - 4 * scale, 260 * scale), (cx - 34 * scale, 296 * scale)],
-        fill=(34, 211, 238),
+        fill=person_color,
         width=limb,
     )
     draw.line(
         [(cx + 24 * scale, 260 * scale), (cx + 54 * scale, 296 * scale)],
-        fill=(34, 211, 238),
+        fill=person_color,
         width=limb,
     )
 
@@ -147,7 +160,7 @@ def _render_frame(
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     draw.text(
         (int(14 * scale), height - int(66 * scale)),
-        f"device {device_id}",
+        f"device {device_id}" + (f" · camera {camera_id}" if camera_id else ""),
         fill=(148, 178, 210),
         font=font,
     )
@@ -188,10 +201,12 @@ class StreamSession:
         height: int,
         fps: int,
         quality: int,
+        camera_id: str = "",
     ) -> None:
         self.server = server
         self.device_id = device_id
         self.session_id = session_id
+        self.camera_id = camera_id
         self.width = width
         self.height = height
         self.fps = fps
@@ -259,7 +274,8 @@ class StreamSession:
     # ---------- 内部 ----------
 
     def _record_path(self) -> str:
-        return os.path.join(RECORDING_DIR, f"{self.session_id}.mjpg")
+        suffix = f"__{self.camera_id}" if self.camera_id else ""
+        return os.path.join(RECORDING_DIR, f"{self.session_id}{suffix}.mjpg")
 
     def _start_locked(self) -> None:
         os.makedirs(RECORDING_DIR, exist_ok=True)
@@ -288,6 +304,7 @@ class StreamSession:
                     self.height,
                     self.fps,
                     self.quality,
+                    self.camera_id,
                 )
             except Exception:  # 渲染异常不应终止整条流
                 frame = None
@@ -343,15 +360,20 @@ class _LiveServer(ThreadingHTTPServer):
     streams: dict[str, StreamSession]
     streams_lock: threading.Lock
 
-    def stream_for(self, payload: dict, device_id: str, session_id: str) -> StreamSession:
+    def stream_for(
+        self, payload: dict, device_id: str, session_id: str, camera_id: str = ""
+    ) -> StreamSession:
         width, height, fps, quality = _quality_from_payload(payload)
+        # 同一设备会话可能对应多个摄像头通道：按 (session, camera) 隔离渲染流，
+        # 否则多通道会抢占同一条流，后接入的通道看到的是首个通道的画面。
+        key = f"{session_id}|{camera_id}"
         with self.streams_lock:
-            stream = self.streams.get(session_id)
+            stream = self.streams.get(key)
             if stream is None:
                 stream = StreamSession(
-                    self, device_id, session_id, width, height, fps, quality
+                    self, device_id, session_id, width, height, fps, quality, camera_id
                 )
-                self.streams[session_id] = stream
+                self.streams[key] = stream
             return stream
 
 
@@ -410,8 +432,10 @@ class _LiveHandler(BaseHTTPRequestHandler):
         if not session_id:
             self._deny(403, "token missing session")
             return
+        # 多摄像头设备按通道选择画面；单摄像头/未指定时为空，行为与旧版一致
+        camera_id = (params.get("camera_id") or [""])[0]
 
-        stream = self.server.stream_for(payload, device_id, session_id)
+        stream = self.server.stream_for(payload, device_id, session_id, camera_id)
         self.send_response(200)
         self.send_header("Content-Type", f"multipart/x-mixed-replace; boundary={BOUNDARY}")
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
@@ -447,7 +471,9 @@ class _LiveHandler(BaseHTTPRequestHandler):
         if not name.endswith(".mjpg"):
             self._deny(404, "not found")
             return
-        session_id = name[: -len(".mjpg")]
+        stem = name[: -len(".mjpg")]
+        # 录制文件可能带摄像头后缀（{session}__{camera}.mjpg），会话校验只看前半段
+        session_id = stem.split("__", 1)[0]
         verified = self._verify(params)
         if verified is None:
             return
@@ -455,7 +481,7 @@ class _LiveHandler(BaseHTTPRequestHandler):
         if str(payload.get("sid", "")) != session_id:
             self._deny(403, "token does not match session")
             return
-        file_path = os.path.join(RECORDING_DIR, f"{session_id}.mjpg")
+        file_path = os.path.join(RECORDING_DIR, name)
         try:
             size = os.path.getsize(file_path)
             handle = open(file_path, "rb")
