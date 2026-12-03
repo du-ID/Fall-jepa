@@ -66,6 +66,7 @@ data class Alarm(
     val eventId: String,
     val residentId: String,
     val deviceId: String,
+    val cameraId: String? = null,
     val state: AlarmState,
     val risk: Double,
     val riskLevel: RiskLevel,

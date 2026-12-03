@@ -56,8 +56,8 @@ class LiveSessionCoordinator(
     }
 
     /** Authorise with Cloud, then produce a playable source. */
-    suspend fun prepare(deviceId: String, deviceLabel: String): Result {
-        return when (val r = repo.liveSession(deviceId)) {
+    suspend fun prepare(deviceId: String, cameraId: String?, deviceLabel: String): Result {
+        return when (val r = repo.liveSession(deviceId, cameraId)) {
             is Outcome.Err -> Result.Refused(r.code, r.message)
             is Outcome.Ok -> {
                 val s = r.value

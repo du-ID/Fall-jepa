@@ -26,6 +26,7 @@ class DtoConversionTest {
               "event_id": "ev-1",
               "resident_id": "res-1",
               "device_id": "dev-1",
+              "camera_id": "cam-1",
               "alarm_status": "ACKNOWLEDGED",
               "risk": 0.91,
               "risk_level": "CRITICAL",
@@ -43,6 +44,7 @@ class DtoConversionTest {
         assertThat(m.risk).isWithin(1e-9).of(0.91)
         assertThat(m.createdAt).isEqualTo(1700000000000L)
         assertThat(m.result).isNull()
+        assertThat(m.cameraId).isEqualTo("cam-1")
     }
 
     @Test

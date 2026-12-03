@@ -88,5 +88,8 @@ interface FallJepaApi {
 
     // ---- live video (M11) ----------------------------------------------
     @POST("api/v1/devices/{deviceId}/live-sessions")
-    suspend fun liveSession(@Path("deviceId") deviceId: String): ApiEnvelope<LiveSessionDto>
+    suspend fun liveSession(
+        @Path("deviceId") deviceId: String,
+        @Body body: LiveSessionRequest = LiveSessionRequest(),
+    ): ApiEnvelope<LiveSessionDto>
 }

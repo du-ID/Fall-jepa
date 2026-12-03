@@ -208,8 +208,8 @@ class FallJepaRepository {
     suspend fun resolve(id: String, result: ResolveResult, notes: String = ""): Outcome<Alarm> =
         call { api.resolve(id, ResolveRequest(result.name, notes)) }.map { it.toModel() }
 
-    suspend fun liveSession(deviceId: String): Outcome<LiveSessionDto> =
-        call { api.liveSession(deviceId) }
+    suspend fun liveSession(deviceId: String, cameraId: String? = null): Outcome<LiveSessionDto> =
+        call { api.liveSession(deviceId, LiveSessionRequest(cameraId)) }
 
     // ---- realtime ------------------------------------------------------
     fun openSocket(

@@ -169,6 +169,6 @@ internal object LocalDemoApi : FallJepaApi {
 
     override suspend fun reportAppInstall(body: InstallReportRequest): ApiEnvelope<Any> = ok(Unit)
 
-    override suspend fun liveSession(deviceId: String): ApiEnvelope<LiveSessionDto> =
+    override suspend fun liveSession(deviceId: String, body: LiveSessionRequest): ApiEnvelope<LiveSessionDto> =
         fail("LOCAL_DEMO", "手机体验版播放本机演示录像")
 }

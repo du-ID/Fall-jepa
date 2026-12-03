@@ -41,6 +41,8 @@ data class UiState(
     /** Playable camera source, once Cloud has authorised a live session. */
     val liveSource: com.falljepa.mobile.live.VideoSource? = null,
     val liveSourceDeviceId: String? = null,
+    /** The camera channel last requested, so retry can re-open the same one. */
+    val liveSourceCameraId: String? = null,
     /** Why the feed is not available, if it is not. */
     val liveError: String? = null,
     /** True once a login attempt has been made and rejected — shows the login screen. */
@@ -207,13 +209,20 @@ class MainViewModel(
      * Authorise a live session with Cloud, then hand the UI a playable source.
      * Non-fatal: a monitoring app still works for alerts and history when the feed is down.
      */
-    fun prepareLiveSession(deviceId: String?) {
+    fun prepareLiveSession(deviceId: String?, cameraId: String? = null) {
         liveJob?.cancel()
-        _state.update { it.copy(liveSource = null, liveSourceDeviceId = deviceId, liveError = null) }
+        _state.update {
+            it.copy(
+                liveSource = null,
+                liveSourceDeviceId = deviceId,
+                liveSourceCameraId = cameraId,
+                liveError = null,
+            )
+        }
         if (deviceId.isNullOrBlank()) return
         liveJob = viewModelScope.launch {
             val label = _state.value.devices.firstOrNull { it.deviceId == deviceId }?.name ?: "监控画面"
-            when (val r = liveCoordinator.prepare(deviceId, label)) {
+            when (val r = liveCoordinator.prepare(deviceId, cameraId, label)) {
                 is LiveSessionCoordinator.Result.Ready -> {
                     android.util.Log.i(
                         "FjLive",
@@ -523,7 +532,10 @@ class MainViewModel(
         }
         refreshAll()
         if (!_state.value.socketConnected) connectSocket()
-        prepareLiveSession(_state.value.liveSourceDeviceId ?: _state.value.device?.deviceId)
+        prepareLiveSession(
+            _state.value.liveSourceDeviceId ?: _state.value.device?.deviceId,
+            _state.value.liveSourceCameraId,
+        )
     }
 
     override fun onCleared() {

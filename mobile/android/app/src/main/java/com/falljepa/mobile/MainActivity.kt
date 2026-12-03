@@ -270,15 +270,18 @@ private fun FallJepaApp(
     val openedEvent = openEventId?.let { id -> state.events.firstOrNull { it.eventId == id } }
     val cameraDemo = bundledCameraDemo(state.device?.name)
     val demoPreview = cameraDemo.takeUnless { showLiveCameras }
-    val cameraId = when {
+    val previewDeviceId = when {
         BuildConfig.OFFLINE_DEMO || openEventId != null -> null
         openAlarmId != null -> openedAlarm?.deviceId
         else -> state.device?.deviceId.takeIf { demoPreview == null }
     }
-    LaunchedEffect(cameraId, state.signedOut) {
-        if (!state.signedOut) vm.prepareLiveSession(cameraId)
+    val previewCameraId = if (openAlarmId != null) openedAlarm?.cameraId else null
+    LaunchedEffect(previewDeviceId, previewCameraId, state.signedOut) {
+        if (!state.signedOut) vm.prepareLiveSession(previewDeviceId, previewCameraId)
     }
-    val currentSource = state.liveSource.takeIf { cameraId != null && cameraId == state.liveSourceDeviceId }
+    val currentSource = state.liveSource.takeIf {
+        previewDeviceId != null && previewDeviceId == state.liveSourceDeviceId
+    }
     if (openedAlarm?.state == AlarmState.RESOLVED) {
         LaunchedEffect(openedAlarm.alarmId) { AlarmNotifier.cancel(context, openedAlarm.alarmId) }
     }
@@ -331,8 +334,8 @@ private fun FallJepaApp(
                 action = state.alarmAction,
                 actionError = state.alarmActionError,
                 liveSource = currentSource,
-                liveError = state.liveError.takeIf { cameraId == state.liveSourceDeviceId },
-                onRetryLive = { vm.prepareLiveSession(cameraId) },
+                liveError = state.liveError.takeIf { previewDeviceId == state.liveSourceDeviceId },
+                onRetryLive = { vm.prepareLiveSession(previewDeviceId, previewCameraId) },
                 onBack = { openAlarmId = null },
                 onAssign = { vm.onMyWay(openedAlarm.alarmId) },
                 onAcknowledge = { vm.acknowledge(openedAlarm.alarmId) },
@@ -409,7 +412,7 @@ private fun FallJepaApp(
                             onTapFullscreen = { fullscreen = true },
                             onSelectDevice = vm::selectDevice,
                             onRetry = { vm.retry() },
-                            onRetryLive = { vm.prepareLiveSession(cameraId) },
+                            onRetryLive = { vm.prepareLiveSession(previewDeviceId, previewCameraId) },
                         )
                         FjTab.HISTORY -> HistoryScreen(
                             state = state,

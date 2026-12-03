@@ -144,6 +144,7 @@ data class AlarmDto(
     @SerializedName("event_id") val eventId: String? = null,
     @SerializedName("resident_id") val residentId: String? = null,
     @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("camera_id") val cameraId: String? = null,
     @SerializedName("alarm_status") val state: String = "NEW",
     @SerializedName("risk") val risk: Double = 0.0,
     @SerializedName("risk_level") val riskLevel: String? = null,
@@ -159,6 +160,7 @@ data class AlarmDto(
         eventId = eventId ?: "",
         residentId = residentId ?: "",
         deviceId = deviceId ?: "",
+        cameraId = cameraId,
         state = AlarmState.from(state),
         risk = risk,
         riskLevel = RiskLevel.from(riskLevel),
@@ -220,6 +222,11 @@ data class PlaybackDto(
 /* ------------------------------------------------------------------ *
  *  Live session (Section 3.9)
  * ------------------------------------------------------------------ */
+/** 创建直播会话请求体：多摄像头设备按通道选流；单摄/未指定时留空。 */
+data class LiveSessionRequest(
+    @SerializedName("camera_id") val cameraId: String? = null,
+)
+
 data class LiveSessionDto(
     @SerializedName("token") val token: String,
     @SerializedName("device_id") val deviceId: String? = null,
