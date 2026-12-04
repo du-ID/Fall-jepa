@@ -247,4 +247,13 @@ class DtoConversionTest {
         assertThat(page.items).isEmpty()
         assertThat(page.total).isEqualTo(0)
     }
+
+    @Test
+    fun `event keeps camera_id for per-channel playback`() {
+        val json = """
+            {"event_id":"e","device_id":"d","camera_id":"cam-b","risk":0.5,"risk_level":"WARNING","created_at":1}
+        """.trimIndent()
+        val m = gson.fromJson(json, EventDto::class.java).toModel()
+        assertThat(m.cameraId).isEqualTo("cam-b")
+    }
 }

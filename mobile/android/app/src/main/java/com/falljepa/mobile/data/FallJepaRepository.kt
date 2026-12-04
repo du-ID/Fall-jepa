@@ -163,6 +163,10 @@ class FallJepaRepository {
     suspend fun events(): Outcome<List<FallEvent>> =
         call { api.events() }.map { page -> page.items.map { it.toModel() } }
 
+    /** 某设备最近事件（GET /events?device_id，含按通道的录像回放地址）。 */
+    suspend fun deviceEvents(deviceId: String, limit: Int = 10): Outcome<List<FallEvent>> =
+        call { api.events(deviceId, limit) }.map { page -> page.items.map { it.toModel() } }
+
     suspend fun event(id: String): Outcome<FallEvent> {
         val loaded = call { api.event(id) }.map { it.toModel() }
         if (loaded !is Outcome.Ok || BuildConfig.OFFLINE_DEMO) return loaded

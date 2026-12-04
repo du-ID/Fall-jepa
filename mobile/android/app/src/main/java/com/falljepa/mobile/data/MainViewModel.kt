@@ -66,6 +66,10 @@ data class UiState(
     val deviceSessions: List<LiveSessionItem> = emptyList(),
     val deviceSessionsLoading: Boolean = false,
     val deviceSessionsError: String? = null,
+    /** 当前设备最近事件录像（GET /events?device_id，含按通道回放）。 */
+    val deviceEvents: List<FallEvent> = emptyList(),
+    val deviceEventsLoading: Boolean = false,
+    val deviceEventsError: String? = null,
 ) {
     val openAlarms: List<Alarm> get() = alarms.filter { it.state.isOpen }
     val recentAlarms: List<Alarm> get() = alarms.filter { !it.state.isOpen }
@@ -109,6 +113,7 @@ class MainViewModel(
     private var alarmActionJob: Job? = null
     private var signOutJob: Job? = null
     private var deviceSessionsJob: Job? = null
+    private var deviceEventsJob: Job? = null
 
     init {
         // Deliberately not booting here: the Activity injects [cache] right after the
@@ -188,6 +193,7 @@ class MainViewModel(
         eventLookupJob?.cancel()
         alarmActionJob?.cancel()
         deviceSessionsJob?.cancel()
+        deviceEventsJob?.cancel()
         closeSocket?.invoke()
         closeSocket = null
 
@@ -259,6 +265,26 @@ class MainViewModel(
                 }
                 is Outcome.Err -> _state.update {
                     it.copy(deviceSessions = emptyList(), deviceSessionsLoading = false, deviceSessionsError = r.message)
+                }
+            }
+        }
+    }
+
+    /** 加载当前设备的最近事件录像（含按通道回放）。 */
+    fun loadDeviceEvents(deviceId: String?) {
+        if (deviceId.isNullOrBlank()) {
+            _state.update { it.copy(deviceEvents = emptyList(), deviceEventsError = null) }
+            return
+        }
+        deviceEventsJob?.cancel()
+        _state.update { it.copy(deviceEventsLoading = true, deviceEventsError = null) }
+        deviceEventsJob = viewModelScope.launch {
+            when (val r = repo.deviceEvents(deviceId)) {
+                is Outcome.Ok -> _state.update {
+                    it.copy(deviceEvents = r.value, deviceEventsLoading = false)
+                }
+                is Outcome.Err -> _state.update {
+                    it.copy(deviceEvents = emptyList(), deviceEventsLoading = false, deviceEventsError = r.message)
                 }
             }
         }

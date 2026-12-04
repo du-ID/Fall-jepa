@@ -109,6 +109,7 @@ data class FallEvent(
     val eventId: String,
     val residentId: String,
     val deviceId: String,
+    val cameraId: String? = null,
     val risk: Double,
     val riskLevel: RiskLevel,
     val modelVersion: String? = null,

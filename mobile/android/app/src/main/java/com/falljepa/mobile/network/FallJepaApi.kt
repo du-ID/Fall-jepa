@@ -61,7 +61,10 @@ interface FallJepaApi {
 
     // ---- events ---------------------------------------------------------
     @GET("api/v1/events")
-    suspend fun events(): ApiEnvelope<PageDto<EventDto>>
+    suspend fun events(
+        @Query("device_id") deviceId: String? = null,
+        @Query("page_size") pageSize: Int? = null,
+    ): ApiEnvelope<PageDto<EventDto>>
 
     @GET("api/v1/events/{id}")
     suspend fun event(@Path("id") id: String): ApiEnvelope<EventDto>

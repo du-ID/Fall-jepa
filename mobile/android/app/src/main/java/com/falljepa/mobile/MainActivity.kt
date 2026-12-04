@@ -165,7 +165,7 @@ private fun FallJepaApp(
         if (id != null && !state.signedOut) vm.loadEvent(id)
     }
     LaunchedEffect(showDevice, state.device?.deviceId, state.signedOut) {
-        if (showDevice && !state.signedOut) vm.loadDeviceSessions(state.device?.deviceId)
+        if (showDevice && !state.signedOut) vm.loadDeviceEvents(state.device?.deviceId)
     }
 
     // Notifications are the whole point of a fall detector: wire the socket's alarm event to
@@ -393,6 +393,7 @@ private fun FallJepaApp(
                 state = state,
                 onBack = { showDevice = false },
                 onRetry = { vm.refreshAll() },
+                onOpenEvent = { openEventId = it },
             )
 
             else -> Column(Modifier.fillMaxSize()) {

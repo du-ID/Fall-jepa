@@ -144,7 +144,12 @@ internal object LocalDemoApi : FallJepaApi {
         ok(updated)
     }
 
-    override suspend fun events() = synchronized(lock) { ok(PageDto(items = readAlarms().map(::eventFor))) }
+    override suspend fun events(deviceId: String?, pageSize: Int?) = synchronized(lock) {
+        val items = readAlarms().map(::eventFor).let { list ->
+            deviceId?.let { id -> list.filter { it.deviceId == id } } ?: list
+        }
+        ok(PageDto(items = items))
+    }
 
     override suspend fun event(id: String): ApiEnvelope<EventDto> = synchronized(lock) {
         readAlarms().firstOrNull { it.eventId == id }?.let { ok(eventFor(it)) }

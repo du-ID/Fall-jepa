@@ -31,12 +31,13 @@ fun DeviceScreen(
     state: UiState,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onOpenEvent: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val dev = state.device
     val online = dev?.isOnline == true
     val scroll = rememberScrollState()
-    val context = androidx.compose.ui.platform.LocalContext.current
+
 
     Column(
         modifier = modifier
@@ -168,11 +169,11 @@ fun DeviceScreen(
                 MetricRow("所属老人", state.resident?.name ?: "—")
             }
 
-            // ---- recent previews / recordings -------------------------------
+            // ---- recent event recordings -----------------------------------
             Spacer(Modifier.height(22.dp))
-            SectionLabel("最近预览 / 录像")
+            SectionLabel("最近事件录像")
             Spacer(Modifier.height(8.dp))
-            val sessions = state.deviceSessions
+            val deviceEvents = state.deviceEvents
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -181,16 +182,16 @@ fun DeviceScreen(
                     .padding(vertical = 4.dp),
             ) {
                 when {
-                    state.deviceSessionsLoading -> MetricRow("近期预览", "加载中…")
-                    state.deviceSessionsError != null -> MetricRow("加载失败", state.deviceSessionsError)
-                    sessions.isEmpty() -> MetricRow("近期预览", "暂无记录")
-                    else -> sessions.forEachIndexed { index, item ->
+                    state.deviceEventsLoading -> MetricRow("最近事件录像", "加载中…")
+                    state.deviceEventsError != null -> MetricRow("加载失败", state.deviceEventsError)
+                    deviceEvents.isEmpty() -> MetricRow("最近事件录像", "暂无记录")
+                    else -> deviceEvents.forEachIndexed { index, item ->
                         if (index > 0) MetricDivider()
-                        SessionRow(
-                            channel = sessionChannelName(dev, item.cameraId),
-                            status = item.status,
-                            hasRecording = !item.recordingUrl.isNullOrBlank(),
-                            onOpenRecording = item.recordingUrl?.let { url -> { openExternal(context, url) } },
+                        EventRow(
+                            channel = eventChannelName(dev, item.cameraId),
+                            timeLabel = eventTime(item.createdAt),
+                            risk = item.riskLevel,
+                            onClick = { onOpenEvent(item.eventId) },
                         )
                     }
                 }
@@ -260,67 +261,52 @@ private fun MetricDivider() {
     )
 }
 @Composable
-private fun SessionRow(
+private fun EventRow(
     channel: String,
-    status: String,
-    hasRecording: Boolean,
-    onOpenRecording: (() -> Unit)?,
+    timeLabel: String,
+    risk: RiskLevel,
+    onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(risk.color()),
+        )
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = channel,
+                text = risk.label(),
                 color = FjColors.text,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = sessionStatusLabel(status),
+                text = "$channel · $timeLabel · 点击回放",
                 color = FjColors.textTertiary,
                 style = MaterialTheme.typography.labelSmall,
             )
         }
-        if (hasRecording && onOpenRecording != null) {
-            Text(
-                text = "查看录像",
-                color = FjColors.accent,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(FjColors.surfaceRaised)
-                    .clickable(onClick = onOpenRecording)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-        } else {
-            Text("无录像", color = FjColors.textTertiary, style = MaterialTheme.typography.labelSmall)
-        }
     }
 }
 
-private fun sessionChannelName(dev: Device?, cameraId: String?): String {
+private fun eventChannelName(dev: Device?, cameraId: String?): String {
     if (cameraId.isNullOrBlank()) return "默认通道"
     val cam = dev?.cameras?.firstOrNull { it.cameraId == cameraId }
     return cam?.name ?: cameraId
 }
 
-private fun sessionStatusLabel(s: String): String = when (s.uppercase()) {
-    "REQUESTED" -> "已申请"
-    "CONNECTING" -> "连接中"
-    "ACTIVE" -> "观看中"
-    "ENDED" -> "已结束"
-    "FAILED" -> "失败"
-    "TIMEOUT" -> "超时"
-    else -> s
-}
-
-private fun openExternal(context: android.content.Context, url: String) {
-    runCatching {
-        context.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)),
-        )
+private fun eventTime(ts: Long): String =
+    if (ts > 0) {
+        java.text.SimpleDateFormat("M-d HH:mm", java.util.Locale.CHINA).format(java.util.Date(ts))
+    } else {
+        "—"
     }
-}
