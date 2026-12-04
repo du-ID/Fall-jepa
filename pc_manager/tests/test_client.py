@@ -95,6 +95,14 @@ class CloudStreamTest(unittest.TestCase):
         request.assert_called_once_with("GET", "/devices/device/live-sessions?limit=5")
         self.assertEqual(data, payload)
 
+    def test_device_events_queries_device_filter(self):
+        payload = {"items": [{"event_id": "e", "device_id": "device", "camera_id": "cam-b", "risk_level": "WARNING"}]}
+        with patch.object(self.cloud, "_request", return_value=payload) as request:
+            data = self.cloud.device_events("device", limit=5)
+        request.assert_called_once_with("GET", "/events?device_id=device&page=1&page_size=5")
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["event_id"], "e")
+
 
 class EdgeTelemetryTest(unittest.TestCase):
     def test_nested_camera_risk_updates_then_clears(self):

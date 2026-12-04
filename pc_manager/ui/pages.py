@@ -356,14 +356,14 @@ class Pages:
         )
         table.itemSelectionChanged.connect(self.update_device_action)
         live_bar = QHBoxLayout()
-        live_bar.addWidget(label("近期预览", "section"))
+        live_bar.addWidget(label("最近事件录像", "section"))
         live_bar.addStretch()
-        live_bar.addWidget(button("刷新近期预览", self.window.load_device_live_sessions))
+        live_bar.addWidget(button("刷新最近事件录像", self.window.load_device_events))
         layout.addLayout(live_bar)
         sessions = self.add_table(
-            layout, "device_sessions", ["通道", "状态", "录像", "开始时间"], stretch=1,
+            layout, "device_sessions", ["通道", "风险", "时间", "回放"], stretch=1,
         )
-        sessions.itemActivated.connect(self.open_device_session_recording)
+        sessions.itemActivated.connect(self.open_device_event)
         layout.addWidget(label("近期命令回执", "section"))
         self.add_table(layout, "commands", ["设备", "命令", "状态", "任务编号"], stretch=2)
 
@@ -423,28 +423,23 @@ class Pages:
                 labels[camera.get("camera_id")] = (
                     camera.get("room_name") or camera.get("name") or camera.get("camera_id")
                 )
+        risks = {"CRITICAL": "危险", "WARNING": "警告", "WATCH": "留意", "SAFE": "安全"}
         self.render_rows("device_sessions", [
-            (item.get("session_id"), (
+            (item.get("event_id"), (
                 labels.get(item.get("camera_id")) or item.get("camera_id") or "—",
-                SESSION_STATUS.get(item.get("status"), item.get("status")),
-                "可回看" if item.get("recording_url") else "—",
+                risks.get(item.get("risk_level"), item.get("risk_level") or "—"),
                 TableCell(local_time(item.get("created_at")), item.get("created_at")),
+                "双击查看",
             ))
             for item in self.device_sessions
         ])
 
-    def open_device_session_recording(self, *_):
-        session_id = self.tables["device_sessions"].current_id()
-        item = next(
-            (row for row in self.device_sessions if row.get("session_id") == session_id), None,
-        )
-        url = (item or {}).get("recording_url")
-        if not url:
-            self.window.inform("该预览会话没有可回看的录像。")
+    def open_device_event(self, *_):
+        event_id = self.tables["device_sessions"].current_id()
+        if not event_id:
+            self.window.inform("请选择一条事件录像。")
             return
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        QDesktopServices.openUrl(QUrl(url))
+        self.window.open_event(event_id)
 
     def make_people(self):
         layout = self.add("people", "人员与住户", "查看当前会话可访问的监护对象与团队成员。")
@@ -1233,7 +1228,7 @@ class Pages:
                 "family_accounts": "暂无家属账户。",
                 "install_versions": "尚未加载版本分布。",
                 "device_commands": "暂无命令记录。",
-                "device_sessions": "暂无近期预览记录。",
+                "device_sessions": "暂无事件录像。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:

@@ -92,8 +92,8 @@ class DeviceChannelSelectorTest(unittest.TestCase):
 
         window.pages.device_session_device = device
         window.pages.device_sessions = [{
-            "session_id": "sess-1", "camera_id": camera["camera_id"], "status": "ENDED",
-            "recording_url": "https://example.org/rec.mjpg", "created_at": 1700000000000,
+            "event_id": "ev-1", "camera_id": camera["camera_id"], "risk_level": "WARNING",
+            "created_at": 1700000000000,
         }]
         window.pages.render()
 
@@ -101,7 +101,7 @@ class DeviceChannelSelectorTest(unittest.TestCase):
         self.wait_for(lambda: sessions.rowCount() == 1)
         expected = camera.get("room_name") or camera.get("name") or camera["camera_id"]
         self.assertEqual(sessions.item(0, 0).text(), expected)
-        self.assertEqual(sessions.item(0, 2).text(), "可回看")
+        self.assertEqual(sessions.item(0, 1).text(), "警告")
 
     def test_refresh_recent_sessions_uses_mock_route(self):
         window = self.window
@@ -116,9 +116,9 @@ class DeviceChannelSelectorTest(unittest.TestCase):
         table.selectRow(row)
         self.app.processEvents()
 
-        window.load_device_live_sessions()
+        window.load_device_events()
         self.wait_for(lambda: window.pages.device_session_device is device)
-        self.assertEqual(window.pages.device_sessions, [])
+        self.assertIsInstance(window.pages.device_sessions, list)
 
 
 if __name__ == "__main__":

@@ -442,6 +442,15 @@ class CloudClient:
     def events(self):
         return self._list("events")
 
+    def device_events(self, device_id, limit=10):
+        """某设备最近事件（GET /events?device_id，双击可回放事件录像）。"""
+        query = urlencode({"device_id": device_id, "page": 1, "page_size": int(limit)})
+        data = self._request("GET", f"/events?{query}")
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise ApiError(None, "INVALID_RESPONSE", "云端事件响应不符合接口契约")
+        return [self._normalize("events", item) for item in items if isinstance(item, dict)]
+
     def event(self, event_id):
         return self._normalize("events", self._request("GET", self._entity_path("events", event_id)))
 

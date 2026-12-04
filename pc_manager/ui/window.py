@@ -805,7 +805,7 @@ class Window(QFrame):
             QMessageBox.information(self, "设备详情", "\n".join(lines))
         self.run(lambda: controller.cloud.device(device["device_id"]), show)
 
-    def load_device_live_sessions(self):
+    def load_device_events(self):
         device = self.record("devices", self.pages.tables["devices"].current_id())
         controller = self.require_cloud()
         if not controller:
@@ -814,18 +814,18 @@ class Window(QFrame):
             self.inform("请先选择设备。")
             return
         self.run(
-            lambda: controller.cloud.device_live_sessions(device["device_id"]),
-            lambda data: self.show_device_live_sessions(device, data),
+            lambda: controller.cloud.device_events(device["device_id"]),
+            lambda data: self.show_device_events(device, data),
             lambda message: self.inform(message),
             locked=False,
         )
 
-    def show_device_live_sessions(self, device, data):
+    def show_device_events(self, device, data):
         self.pages.device_session_device = device
-        self.pages.device_sessions = list((data or {}).get("items") or [])
+        self.pages.device_sessions = list(data or [])
         self.pages.render()
         if not self.pages.device_sessions:
-            self.inform(f"{device.get('name') or device['device_id']} 暂无近期预览记录。")
+            self.inform(f"{device.get('name') or device['device_id']} 暂无事件录像。")
 
     def device_config(self):
         device = self.record("devices", self.pages.tables["devices"].current_id())
