@@ -147,3 +147,86 @@ sha256sum /tmp/a.mjpg /tmp/b.mjpg   # 期望不同
 - 若短期仍是**单机房单/少摄像头**：维持现状即可，本设计留档备用；
 - 若确定要多 Edge：按方案 A 落地（数据模型 + base 选择 + 管理页字段），验证用本文 §4 的"两个本机 MJPEG 源"即可，无需真实第二台硬件；
 - 若 Edge 全在 NAT 内、希望客户端只见一个域名：采用形态 2（nginx map）或后续方案 B（后端代理，需先解决单 worker 长连接问题）。
+---
+
+## 8. 视频链路：控制面 / 数据面时序图
+
+> 本节为现状链路说明：**数据面视频由 Edge 直供，云端只做鉴权与签发票据、不转发视频**。方案 A（`Device.edge_base_url` 按设备选流）与 `camera_id` 分通道均已落地（迁移 `c3d4e5f6a7b8` / `c4d5e6f7a8b9`）。
+
+### 8.1 实时预览（控制面 + 数据面）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant PC as PC 值班台
+    participant App as 移动端 App
+    participant Cloud as 云端 backend
+    participant Edge as Edge（摄像头供流）
+
+    rect rgb(235,244,255)
+    Note over PC,Edge: 控制面 —— 云端只签发票据，不转发视频
+    PC->>Cloud: POST /api/v1/devices/{id}/live-sessions  {camera_id}
+    App->>Cloud: POST /api/v1/devices/{id}/live-sessions  {camera_id}
+    Cloud->>Cloud: 建 LiveSession(REQUESTED)，签发 HMAC token {sid,did,cid,e,w,h,fps,q}
+    Cloud-->>PC: {session_id, preview_url, recording_url}
+    Cloud-->>App: {session_id, preview_url, recording_url}
+    Edge->>Cloud: GET /devices/{id}/live-sessions/pending（设备令牌）
+    Edge->>Cloud: POST /live-sessions/{sid}/ack → ACTIVE
+    end
+
+    rect rgb(235,255,238)
+    Note over PC,Edge: 数据面（实时预览）—— Edge 直供 MJPEG，经 nginx /edge 反代
+    PC->>Edge: GET preview_url  /live.mjpg?token&camera_id&device_id
+    App->>Edge: GET preview_url  /live.mjpg?token&camera_id&device_id
+    Edge-->>PC: multipart/x-mixed-replace 持续 JPEG 帧
+    Edge-->>App: multipart/x-mixed-replace 持续 JPEG 帧
+    Note over Edge: 按 (sid,camera) 隔离；首观看者开始录制 {sid}__{camera}.mjpg，多人共享一条流
+    end
+
+    rect rgb(255,247,235)
+    Note over Edge,Cloud: 会话录像回传
+    PC->>Edge: 关闭预览（最后观看者离开）
+    App->>Edge: 关闭预览
+    Edge->>Edge: 停止录制，统计 size/duration
+    Edge->>Cloud: POST /live-sessions/{sid}/recording  {status,size,duration}
+    PC->>Cloud: GET /live-sessions/{sid}（READY 后含 recording_url）
+    PC->>Edge: GET /live-recordings/{sid}__{camera}.mjpg?token → 下载/回放
+    end
+```
+
+### 8.2 事件录像（另一路，走 OBS）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Edge
+    participant Cloud as 云端 backend
+    participant OBS as 对象存储 OBS
+    participant PC as PC/App
+
+    Edge->>Cloud: 申请上传授权（presign）
+    Cloud-->>Edge: 上传 URL
+    Edge->>OBS: PUT 事件录像 MP4
+    Edge->>Cloud: POST /recordings/{event_id}/complete
+    Note over Cloud: 仅存 Recording 元数据，视频不落 Cloud
+    PC->>Cloud: GET/POST /events/{id}/playback
+    Cloud-->>PC: OBS 短时签名 URL
+    PC->>OBS: GET 事件录像 MP4（回放）
+```
+
+### 8.3 每端一跳
+
+| 跳 | 谁→谁 | 传什么 | 是否经云端 |
+|---|---|---|---|
+| 1 | PC/App → Cloud | 申请会话（camera_id） | 是（仅控制） |
+| 2 | Cloud → PC/App | token + `preview_url` / `recording_url` | 是（仅控制） |
+| 3 | Edge → Cloud | pending 轮询 / ack / 录像回传 | 是（仅控制/元数据） |
+| 4 | PC/App → Edge | `GET /live.mjpg` 拉 MJPEG | **否，Edge 直供** |
+| 5 | Edge → OBS | 事件录像 MP4 直传 | **否，直传 OBS** |
+| 6 | PC/App → OBS | 拉 MP4 回放 | **否，直连 OBS** |
+
+### 8.4 现状差异（simulator vs 真实 Edge）
+
+- **线上当前**：`Edge = simulator 容器`，提供 `/live.mjpg`（9100，经 nginx `/edge` 反代）与 MQTT 上报，8.1 数据面成立。
+- **真实 Edge 实机**：目前**没有** `/live.mjpg`，只有 `relay.py` 逐帧 `POST /api/edge/frame` 推给 **PC 本机中继**（`pc_manager/edge_relay.py`）→ PC 显示；移动端/云端模式 MJPEG 预览对真实 Edge **尚未闭环**。
+- 多通道 `camera_id` 贯穿：token `cid`、`preview_url`、帧头 `X-Camera-Id`、录像文件名 `__{camera}`。
