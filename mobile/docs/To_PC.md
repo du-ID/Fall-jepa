@@ -385,17 +385,18 @@ bindings[]{ relationship_id, resident_id, resident_name, relation, status, creat
 
 | 方法 | 路径 | 用途 | 关键字段 |
 |---|---|---|---|
-| POST | `/devices/{id}/live-sessions` | 申请/加入会话 | 可选 `width/height`(640x360/854x480/1280x720), `fps`(5/8/15), `quality`(50/70/88) |
+| POST | `/devices/{id}/live-sessions` | 申请/加入会话 | 可选 `camera_id`(多摄像头通道), `width/height`(640x360/854x480/1280x720), `fps`(5/8/15), `quality`(50/70/88) |
 | GET | `/live-sessions/{id}` | 查询状态 | 轮询到 `ACTIVE` 再起播 |
 | POST | `/live-sessions/{id}/leave` | 离开 | — |
 | POST | `/live-sessions/{id}/end` | 强制结束 | — |
-| GET | `/devices/{id}/live-sessions` | 近期会话 | `limit`(1..50) |
+| GET | `/devices/{id}/live-sessions` | 近期会话 | `limit`(1..50)，返回含 `camera_id`、`recording_url` |
 
-申请响应额外返回：`token`、`preview_url`、`token_expires_at(ms)`
+申请响应额外返回：`token`、`preview_url`、`token_expires_at(ms)`，会话对象含 `camera_id`
 
 - 会话有效期默认 **120 秒**；token 默认 **180 秒**
-- 播放：直接请求 `preview_url`（形如 `https://<host>/edge/live.mjpg?device_id=...&token=...`）
-- 同设备已有活跃会话会**复用并加入观看**，画质以首个申请者为准
+- 播放：直接请求 `preview_url`（形如 `https://<host>/edge/live.mjpg?device_id=...&token=...`；多通道追加 `&camera_id=...`）
+- 会话按（设备, `camera_id`）隔离；同一设备同一通道已有活跃会话会**复用并加入观看**，画质以首个申请者为准
+- 录像回看：`recording_status=READY` 时会话带 `recording_url`；多通道为 `.../{session_id}__{camera_id}.mjpg?...`
 - `GET /live-sessions/{id}` **不再下发 token**，token 过期需重新申请
 
 错误：`DEVICE_OFFLINE`(409)、`DEVICE_NOT_FOUND`(404)、`VIDEO_SESSION_NOT_FOUND`(404)

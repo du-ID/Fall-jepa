@@ -199,11 +199,15 @@ def create_live_session(
     if device.device_status == "OFFLINE":
         raise AppError(409, "DEVICE_OFFLINE", "设备离线，无法预览实时画面")
 
-    # 同一设备共享一个会话：多人同时观看时复用同一路流，参数以首个申请者为准
+    # 多摄像头通道：空串归一化为 None（单通道/未指定设备）；会话按 (设备, 通道) 隔离
+    camera_id = (body.camera_id or None) if body else None
+
+    # 同一设备同一通道共享一个会话：多人同时观看时复用同一路流，参数以首个申请者为准
     session = (
         db.query(models.LiveSession)
         .filter(
             models.LiveSession.device_id == device_id,
+            models.LiveSession.camera_id == camera_id,
             models.LiveSession.status.in_(live_session.ACTIVE_STATUSES),
         )
         .order_by(models.LiveSession.created_at.desc())
@@ -220,6 +224,7 @@ def create_live_session(
         quality = _resolve_quality(body)
         session = models.LiveSession(
             device_id=device_id,
+            camera_id=camera_id,
             organization_id=device.organization_id,
             requester_user_id=user.user_id,
             status="REQUESTED",
@@ -269,8 +274,9 @@ def create_live_session(
     token, expires_at = live_session.issue_token(session)
     data = live_session_dict(session, viewers)
     data["token"] = token
-    camera_id = body.camera_id if body else None
-    data["preview_url"] = live_session.build_preview_url(device_id, token, device.edge_base_url, camera_id)
+    data["preview_url"] = live_session.build_preview_url(
+        device_id, token, device.edge_base_url, session.camera_id
+    )
     data["token_expires_at"] = expires_at
     return ok(data)
 
@@ -288,7 +294,7 @@ def get_live_session(
     if session.recording_status == "READY":
         token, _ = live_session.issue_token(session)
         recording_url = live_session.build_recording_url(
-            session.device_id, session.session_id, token
+            session.device_id, session.session_id, token, session.camera_id
         )
     return ok(live_session_dict(session, viewers, recording_url))
 
@@ -340,7 +346,7 @@ def leave_live_session(
     if session.recording_status == "READY":
         token, _ = live_session.issue_token(session)
         recording_url = live_session.build_recording_url(
-            session.device_id, session.session_id, token
+            session.device_id, session.session_id, token, session.camera_id
         )
     return ok(live_session_dict(session, viewers, recording_url))
 
@@ -367,7 +373,7 @@ def list_device_live_sessions(
         if row.recording_status == "READY":
             token, _ = live_session.issue_token(row)
             recording_url = live_session.build_recording_url(
-                row.device_id, row.session_id, token
+                row.device_id, row.session_id, token, row.camera_id
             )
         items.append(
             live_session_dict(row, _active_viewer_count(db, row.session_id), recording_url)

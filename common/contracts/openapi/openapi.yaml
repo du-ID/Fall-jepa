@@ -2487,9 +2487,9 @@ paths:
         FAMILY 仅已绑定住户所在房间的设备，VIEWER 当前无授权模型直接拒绝。
         设备离线返回 409 `DEVICE_OFFLINE`。
 
-        同一设备共享一个会话：已有未结束会话时复用并加入当前用户为观看者，
-        画质参数以首个申请者写入会话的值为准（后续请求体被忽略），响应中
-        `viewer_count` 为当前同时观看人数，最后一名观看者离开时会话结束。
+        同一设备同一通道（`camera_id`）共享一个会话：已有未结束会话时复用并加入当前用户为观看者；
+        不同 `camera_id` 各自独立会话与录像。画质参数以首个申请者写入会话的值为准（后续请求体被忽略），
+        响应中 `viewer_count` 为当前同时观看人数，最后一名观看者离开时会话结束。
 
         数据面分离：Cloud 只签发短期 HMAC token，视频流由 Edge 直供客户端；
         `preview_url` 为 MJPEG（multipart/x-mixed-replace）地址，token 过期后返回
@@ -2504,6 +2504,10 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                camera_id:
+                  type: string
+                  maxLength: 36
+                  description: 多摄像头设备的通道 ID（对应 Device.cameras[].camera_id）；单通道/未指定时省略
                 width:
                   type: integer
                   enum: [640, 854, 1280]
@@ -4601,10 +4605,12 @@ components:
         实时视频会话。云端只负责鉴权与状态机，视频数据面由 Edge 直供客户端。
         preview_url 为 MJPEG 流地址，仅在创建会话的响应中返回。
 
-        同一设备多人共享一个会话与一路流：`width/height/fps/jpeg_quality` 为会话级
+        会话按（设备, 通道）隔离：同一设备同一 `camera_id` 的多人共享一个会话与一路流，
+        不同通道各自独立会话与录像；`width/height/fps/jpeg_quality` 为会话级
         画质参数（以首位申请者为准），`viewer_count` 为当前同时观看人数；
         Edge 供流期间同步录制 MJPEG，停止后回传 `recording_*` 字段。
-        录像下载：`recording_url` 指向 Edge 的 `/live-recordings/{session_id}.mjpg`，
+        录像下载：`recording_url` 指向 Edge 的
+        `/live-recordings/{session_id}.mjpg`（多通道为 `{session_id}__{camera_id}.mjpg`），
         仅 `recording_status=READY` 时返回，token 过期后需重新获取。
       required: [session_id, device_id, status, created_at, expires_at]
       properties:
@@ -4614,6 +4620,9 @@ components:
         device_id:
           type: string
           format: uuid
+        camera_id:
+          type: [string, 'null']
+          description: 多摄像头设备的通道 ID；单通道/未指定会话为 null
         organization_id:
           type: [string, 'null']
           format: uuid

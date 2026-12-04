@@ -727,6 +727,12 @@ class CloudClient:
     def leave_live_session(self, session_id):
         return self._request("POST", self._entity_path("live-sessions", session_id) + "/leave", {})
 
+    def device_live_sessions(self, device_id, limit=10):
+        """设备近期预览会话（含按通道的录像地址）。"""
+        return self._request(
+            "GET", self._entity_path("devices", device_id) + f"/live-sessions?limit={int(limit)}"
+        )
+
     def health(self):
         return self._request_json("GET", "/health")
 

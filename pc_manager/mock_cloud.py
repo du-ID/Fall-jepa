@@ -428,6 +428,13 @@ async def live(request):
     return success({"session_id": str(uuid4()), "expires_at": expires_at, "stream_url": url})
 
 
+@routes.get(f"{API}/devices/{{device_id}}/live-sessions")
+async def device_live_sessions(request):
+    mock = request.app[STATE]
+    mock.authenticate(request)
+    return success({"items": [], "total": 0})
+
+
 @routes.get("/_mock/media/{token}.mp4")
 async def video_file(request):
     mock = request.app[STATE]

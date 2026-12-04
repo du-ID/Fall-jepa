@@ -39,6 +39,10 @@ def task_status(record):
             "TIMEOUT": "超时", "ROLLED_BACK": "已回滚"}.get(value, value)
 
 
+SESSION_STATUS = {"REQUESTED": "已申请", "CONNECTING": "连接中", "ACTIVE": "观看中",
+                  "ENDED": "已结束", "FAILED": "失败", "TIMEOUT": "超时"}
+
+
 class Pages:
     def __init__(self, window):
         self.window = window
@@ -52,6 +56,8 @@ class Pages:
         self.audit_total = 0
         self.app_release_rows = []
         self.app_release_total = 0
+        self.device_sessions = []
+        self.device_session_device = None
         self.family_rows = []
         self.family_total = 0
         self.family_requested = False
@@ -314,6 +320,7 @@ class Pages:
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
             "alarm_rules": "告警规则", "audit": "审计日志", "app_releases": "App 版本",
             "family_accounts": "家属账户", "install_versions": "版本分布", "device_commands": "设备命令",
+            "device_sessions": "预览会话",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -333,11 +340,30 @@ class Pages:
         self.device_edit = button("调整设备配置", self.window.device_config, primary=True)
         bar.addWidget(self.device_edit)
         layout.addLayout(bar)
+        channel_row = QHBoxLayout()
+        channel_row.addWidget(label("监控通道", "muted"))
+        self.device_channel = combo([])
+        self.device_channel.setAccessibleName("设备监控通道")
+        self.device_channel.currentIndexChanged.connect(self.update_device_channel_action)
+        channel_row.addWidget(self.device_channel, 1)
+        self.device_channel_open = button("查看视频", self.open_device_channel)
+        self.device_channel_open.setEnabled(False)
+        channel_row.addWidget(self.device_channel_open)
+        layout.addLayout(channel_row)
         table = self.add_table(
             layout, "devices", ["设备名称", "状态", "通道", "模型版本", "最后心跳"],
             self.window.device_details, 3,
         )
         table.itemSelectionChanged.connect(self.update_device_action)
+        live_bar = QHBoxLayout()
+        live_bar.addWidget(label("近期预览", "section"))
+        live_bar.addStretch()
+        live_bar.addWidget(button("刷新近期预览", self.window.load_device_live_sessions))
+        layout.addLayout(live_bar)
+        sessions = self.add_table(
+            layout, "device_sessions", ["通道", "状态", "录像", "开始时间"], stretch=1,
+        )
+        sessions.itemActivated.connect(self.open_device_session_recording)
         layout.addWidget(label("近期命令回执", "section"))
         self.add_table(layout, "commands", ["设备", "命令", "状态", "任务编号"], stretch=2)
 
@@ -348,6 +374,77 @@ class Pages:
             selected = device.get("device_status") != "OFFLINE"
         self.device_edit.setEnabled(selected)
         self.device_ping.setEnabled(selected)
+        self.render_device_channels(device)
+
+    def render_device_channels(self, device):
+        cameras = (device or {}).get("cameras") or []
+        previous = self.device_channel.currentData()
+        with QSignalBlocker(self.device_channel):
+            self.device_channel.clear()
+            for camera in cameras:
+                name = camera.get("room_name") or camera.get("name") or camera.get("camera_id")
+                self.device_channel.addItem(name, camera.get("camera_id"))
+            index = next(
+                (i for i in range(self.device_channel.count())
+                 if self.device_channel.itemData(i) == previous), -1,
+            )
+            if index >= 0:
+                self.device_channel.setCurrentIndex(index)
+        self.device_channel.setEnabled(bool(cameras))
+        self.update_device_channel_action()
+
+    def current_device_camera(self, device):
+        camera_id = self.device_channel.currentData()
+        return next(
+            (camera for camera in (device or {}).get("cameras") or []
+             if camera.get("camera_id") == camera_id), None,
+        )
+
+    def update_device_channel_action(self, *_):
+        device = self.window.record("devices", self.tables["devices"].current_id())
+        camera = self.current_device_camera(device)
+        self.device_channel_open.setEnabled(
+            camera is not None and self.video_channel_ready(device, camera)
+        )
+
+    def open_device_channel(self):
+        device = self.window.record("devices", self.tables["devices"].current_id())
+        camera = self.current_device_camera(device)
+        if device is None or camera is None:
+            self.window.inform("请选择设备与监控通道。")
+            return
+        self.window.open_live(device, camera)
+
+    def render_device_sessions(self):
+        device = self.device_session_device
+        labels = {}
+        if device:
+            for camera in device.get("cameras") or []:
+                labels[camera.get("camera_id")] = (
+                    camera.get("room_name") or camera.get("name") or camera.get("camera_id")
+                )
+        self.render_rows("device_sessions", [
+            (item.get("session_id"), (
+                labels.get(item.get("camera_id")) or item.get("camera_id") or "—",
+                SESSION_STATUS.get(item.get("status"), item.get("status")),
+                "可回看" if item.get("recording_url") else "—",
+                TableCell(local_time(item.get("created_at")), item.get("created_at")),
+            ))
+            for item in self.device_sessions
+        ])
+
+    def open_device_session_recording(self, *_):
+        session_id = self.tables["device_sessions"].current_id()
+        item = next(
+            (row for row in self.device_sessions if row.get("session_id") == session_id), None,
+        )
+        url = (item or {}).get("recording_url")
+        if not url:
+            self.window.inform("该预览会话没有可回看的录像。")
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl(url))
 
     def make_people(self):
         layout = self.add("people", "人员与住户", "查看当前会话可访问的监护对象与团队成员。")
@@ -977,6 +1074,7 @@ class Pages:
                 for d in state.get("devices", [])
             ])
             self.update_device_action()
+            self.render_device_sessions()
             self.render_rows("commands", [
                 (command["command_id"], (
                     (self.window.record("devices", command.get("device_id")) or {}).get("name") or command.get("device_id"),
@@ -1135,6 +1233,7 @@ class Pages:
                 "family_accounts": "暂无家属账户。",
                 "install_versions": "尚未加载版本分布。",
                 "device_commands": "暂无命令记录。",
+                "device_sessions": "暂无近期预览记录。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:

@@ -328,7 +328,7 @@ POST /api/v1/app-installs
 ```
 1) App 申请
    POST /api/v1/devices/{device_id}/live-sessions
-   body 可选：{ width, height, fps, quality }
+   body 可选：{ camera_id, width, height, fps, quality }
    → data.token, data.preview_url, data.token_expires_at, status=REQUESTED
 
 2) Edge 接入（设备侧，App 不管）
@@ -350,7 +350,7 @@ POST /api/v1/app-installs
 
 | 方法 | 路径 | 用途 | 请求体 |
 |---|---|---|---|
-| POST | `/devices/{id}/live-sessions` | 申请/加入 | 可选 `width/height`(640x360/854x480/1280x720), `fps`(5/8/15), `quality`(50/70/88) |
+| POST | `/devices/{id}/live-sessions` | 申请/加入 | 可选 `camera_id`(多摄通道), `width/height`(640x360/854x480/1280x720), `fps`(5/8/15), `quality`(50/70/88) |
 | GET | `/live-sessions/{id}` | 查状态 | — |
 | POST | `/live-sessions/{id}/leave` | 离开 | — |
 | POST | `/live-sessions/{id}/end` | 强制结束 | — |
@@ -362,8 +362,8 @@ POST /api/v1/app-installs
 |---|---|
 | 会话有效期 | 120 秒（超时 `TIMEOUT`） |
 | token 有效期 | 180 秒 |
-| 复用 | 同设备已有活跃会话会复用并加入观看，画质以**首个申请者**为准 |
-| token 结构 | `base64url(payload).HMAC-SHA256(payload, live_secret)`，payload `{did, e, sid, w, h, fps, q}` |
+| 复用 | 会话按（设备, `camera_id`）隔离；同设备同通道已有活跃会话会复用并加入观看，画质以**首个申请者**为准 |
+| token 结构 | `base64url(payload).HMAC-SHA256(payload, live_secret)`，payload `{did, cid, e, sid, w, h, fps, q}`（`cid` 为 camera_id） |
 | 客户端能否改画质 | **不能**，参数以 token 内为准 |
 | 重新获取 token | `GET /live-sessions/{id}` **不下发 token**，过期需重新调用申请接口 |
 
@@ -375,7 +375,7 @@ POST /api/v1/app-installs
 
 ### 10.5 录像回看
 
-`recording_status=READY` 时，会话对象会带 `recording_url`（`{live_stream_base_url}/live-recordings/{session_id}.mjpg?...`），可直接用于回看。
+`recording_status=READY` 时，会话对象会带 `recording_url`（`{live_stream_base_url}/live-recordings/{session_id}.mjpg?...`；多通道为 `{session_id}__{camera_id}.mjpg`），可直接用于回看；会话对象另含 `camera_id`。
 
 ---
 

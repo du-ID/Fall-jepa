@@ -61,6 +61,7 @@ def live_session_dict(
     return {
         "session_id": session.session_id,
         "device_id": session.device_id,
+        "camera_id": session.camera_id,
         "organization_id": session.organization_id,
         "requester_user_id": session.requester_user_id,
         "status": session.status,

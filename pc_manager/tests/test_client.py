@@ -88,6 +88,13 @@ class CloudStreamTest(unittest.TestCase):
             self.assertEqual(self.cloud.live_session("device", "camera", canceled=stop), {})
         self.assertEqual(request.call_args.args[:2], ("POST", "/live-sessions/session/leave"))
 
+    def test_device_live_sessions_queries_with_limit(self):
+        payload = {"items": [{"session_id": "s", "camera_id": "cam-b", "recording_url": "https://x/rec.mjpg"}], "total": 1}
+        with patch.object(self.cloud, "_request", return_value=payload) as request:
+            data = self.cloud.device_live_sessions("device", limit=5)
+        request.assert_called_once_with("GET", "/devices/device/live-sessions?limit=5")
+        self.assertEqual(data, payload)
+
 
 class EdgeTelemetryTest(unittest.TestCase):
     def test_nested_camera_risk_updates_then_clears(self):

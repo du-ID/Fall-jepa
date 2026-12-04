@@ -167,6 +167,8 @@ class LiveSession(Base):
 
     session_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     device_id: Mapped[str] = mapped_column(String(36), index=True)
+    # 多摄像头设备的通道：同一设备不同 camera 各自独立会话与录像；单通道/未指定为空
+    camera_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     organization_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     requester_user_id: Mapped[str] = mapped_column(String(36), index=True)
     status: Mapped[str] = mapped_column(String(16), default="REQUESTED", index=True)

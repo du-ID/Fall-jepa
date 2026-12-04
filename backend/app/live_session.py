@@ -47,6 +47,7 @@ def issue_token(session: models.LiveSession) -> tuple[str, int]:
     expires_at = int(time.time()) + settings.live_token_ttl_seconds
     payload = {
         "did": session.device_id,
+        "cid": session.camera_id or "",
         "e": expires_at,
         "sid": session.session_id,
         "w": session.width,
@@ -83,11 +84,18 @@ def build_preview_url(device_id: str, token: str, edge_base_url: str | None = No
     return url
 
 
-def build_recording_url(device_id: str, session_id: str, token: str) -> str:
-    """Edge 本地录像的下载地址；token 与预览同源，短时有效。"""
+def build_recording_url(
+    device_id: str, session_id: str, token: str, camera_id: str | None = None
+) -> str:
+    """Edge 本地录像的下载地址；token 与预览同源，短时有效。
+
+    多摄像头设备的录像文件名带 `__{camera_id}` 后缀（与 Edge/模拟器落盘命名一致），
+    同一设备不同通道因此各自对应独立录像文件。
+    """
     base = settings.live_stream_base_url.rstrip("/")
+    suffix = f"__{camera_id}" if camera_id else ""
     return (
-        f"{base}/live-recordings/{quote(session_id)}.mjpg"
+        f"{base}/live-recordings/{quote(session_id)}{suffix}.mjpg"
         f"?device_id={quote(device_id)}&token={quote(token)}"
     )
 
