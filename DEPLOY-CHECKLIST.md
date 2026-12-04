@@ -358,3 +358,13 @@ docker exec -e PYTHONPATH=/app/backend falljepa-cloud python /app/demo-clean-tod
 两个脚本以「**今天 00:00（+08:00）**」为界，只删当天产生的告警/事件/录像/通知/审计/采样，不会动 seed 结构、历史演示体量、迁移的 audit_logs 与设备接入关系。`--apply` 建议由人工在服务器执行（`demo-clean-today.py` 不带参数即 dry-run，可先看数）。
 
 > 若 `demo-plan-today.py` 报 `connection to server at "172.31.x.x", port 5432 failed: server closed the connection unexpectedly` 或 `No route to host`，说明 **RDS 实例未运行/网络不可达**，先到控制台确认实例状态为「运行中」，再重试。
+---
+
+## 12. 发布记录（Release History）
+
+| 版本 | 日期 | 镜像 | 迁移 head | 主要变更 | 验证 |
+|---|---|---|---|---|---|
+| 1.1.1 | 2026-12-04 | `falljepa-cloud:1.1.1` | `c4d5e6f7a8b9` | 多通道独立会话/录像：`live_sessions.camera_id`，会话按 `(device_id, camera_id)` 隔离、`recording_url` 多通道为 `{session_id}__{camera_id}.mjpg`、token 载荷加 `cid`；PC 设备页「监控通道」下拉 + 「近期预览」列表；发布脚本 `deploy/release-1.1.1.sh` + `server-release-1.1.1.sh` | alembic `c4d5e6f7a8b9`、`/health=200`、容器 `Up (healthy)`、`RELEASE_OK tag=1.1.1` |
+| 1.1.0 | 2026-12-03 | `falljepa-cloud:1.1.0` | `a1b2c3d4e5f6` | 163 SMTP 邮件告警（`User.email` 迁移）持久化；Dockerfile 换华为云 apt/pip 源 | 真发「CRITICAL 跌倒告警」邮件闭环 |
+
+> 发布方式：服务器本地 `docker compose build`（`/opt/falljepa` 非 git 仓库）→ `up -d --no-build` 重建（容器启动时自动 `alembic upgrade head`）→ `/health` 校验。旧镜像保留可回滚（`.env` 的 `FALLJEPA_IMAGE` 改回旧 tag 再 recreate）。
