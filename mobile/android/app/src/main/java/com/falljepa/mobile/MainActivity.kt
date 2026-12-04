@@ -164,6 +164,9 @@ private fun FallJepaApp(
         val id = openEventId
         if (id != null && !state.signedOut) vm.loadEvent(id)
     }
+    LaunchedEffect(showDevice, state.device?.deviceId, state.signedOut) {
+        if (showDevice && !state.signedOut) vm.loadDeviceSessions(state.device?.deviceId)
+    }
 
     // Notifications are the whole point of a fall detector: wire the socket's alarm event to
     // the notifier once, and create the channels up front so the first real alarm is not the

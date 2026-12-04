@@ -92,4 +92,11 @@ interface FallJepaApi {
         @Path("deviceId") deviceId: String,
         @Body body: LiveSessionRequest = LiveSessionRequest(),
     ): ApiEnvelope<LiveSessionDto>
+
+    /** 设备近期预览会话（含按通道的录像地址，返回 {items,total}）。 */
+    @GET("api/v1/devices/{id}/live-sessions")
+    suspend fun deviceLiveSessions(
+        @Path("id") id: String,
+        @Query("limit") limit: Int = 10,
+    ): ApiEnvelope<LiveSessionsDto>
 }

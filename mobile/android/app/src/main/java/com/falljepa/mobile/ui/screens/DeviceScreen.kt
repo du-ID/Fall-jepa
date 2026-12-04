@@ -36,6 +36,7 @@ fun DeviceScreen(
     val dev = state.device
     val online = dev?.isOnline == true
     val scroll = rememberScrollState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Column(
         modifier = modifier
@@ -167,6 +168,34 @@ fun DeviceScreen(
                 MetricRow("所属老人", state.resident?.name ?: "—")
             }
 
+            // ---- recent previews / recordings -------------------------------
+            Spacer(Modifier.height(22.dp))
+            SectionLabel("最近预览 / 录像")
+            Spacer(Modifier.height(8.dp))
+            val sessions = state.deviceSessions
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(FjColors.surface)
+                    .padding(vertical = 4.dp),
+            ) {
+                when {
+                    state.deviceSessionsLoading -> MetricRow("近期预览", "加载中…")
+                    state.deviceSessionsError != null -> MetricRow("加载失败", state.deviceSessionsError)
+                    sessions.isEmpty() -> MetricRow("近期预览", "暂无记录")
+                    else -> sessions.forEachIndexed { index, item ->
+                        if (index > 0) MetricDivider()
+                        SessionRow(
+                            channel = sessionChannelName(dev, item.cameraId),
+                            status = item.status,
+                            hasRecording = !item.recordingUrl.isNullOrBlank(),
+                            onOpenRecording = item.recordingUrl?.let { url -> { openExternal(context, url) } },
+                        )
+                    }
+                }
+            }
+
             // ---- retry -------------------------------------------------------
             Spacer(Modifier.height(20.dp))
             Box(
@@ -229,4 +258,69 @@ private fun MetricDivider() {
             .height(1.dp)
             .background(FjColors.hairlineSoft),
     )
+}
+@Composable
+private fun SessionRow(
+    channel: String,
+    status: String,
+    hasRecording: Boolean,
+    onOpenRecording: (() -> Unit)?,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = channel,
+                color = FjColors.text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = sessionStatusLabel(status),
+                color = FjColors.textTertiary,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        if (hasRecording && onOpenRecording != null) {
+            Text(
+                text = "查看录像",
+                color = FjColors.accent,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(FjColors.surfaceRaised)
+                    .clickable(onClick = onOpenRecording)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        } else {
+            Text("无录像", color = FjColors.textTertiary, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+private fun sessionChannelName(dev: Device?, cameraId: String?): String {
+    if (cameraId.isNullOrBlank()) return "默认通道"
+    val cam = dev?.cameras?.firstOrNull { it.cameraId == cameraId }
+    return cam?.name ?: cameraId
+}
+
+private fun sessionStatusLabel(s: String): String = when (s.uppercase()) {
+    "REQUESTED" -> "已申请"
+    "CONNECTING" -> "连接中"
+    "ACTIVE" -> "观看中"
+    "ENDED" -> "已结束"
+    "FAILED" -> "失败"
+    "TIMEOUT" -> "超时"
+    else -> s
+}
+
+private fun openExternal(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)),
+        )
+    }
 }

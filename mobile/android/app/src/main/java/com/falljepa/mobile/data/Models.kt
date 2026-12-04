@@ -129,6 +129,17 @@ data class LiveStatus(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+/** 设备近期预览会话（GET /devices/{id}/live-sessions 列表项；多通道各一条）。 */
+data class LiveSessionItem(
+    val sessionId: String,
+    val cameraId: String? = null,
+    val status: String = "",
+    val recordingUrl: String? = null,
+    val createdAt: Long = 0L,
+    val recordingDurationMs: Int? = null,
+    val viewerCount: Int = 0,
+)
+
 /** 家属与住户的照护关系（GET /family/me/bindings，家属端自查“我绑定了谁”）。 */
 data class CareBinding(
     val relationshipId: String,

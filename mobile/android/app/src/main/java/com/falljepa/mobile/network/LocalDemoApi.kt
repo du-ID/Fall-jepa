@@ -171,4 +171,7 @@ internal object LocalDemoApi : FallJepaApi {
 
     override suspend fun liveSession(deviceId: String, body: LiveSessionRequest): ApiEnvelope<LiveSessionDto> =
         fail("LOCAL_DEMO", "手机体验版播放本机演示录像")
+
+    override suspend fun deviceLiveSessions(id: String, limit: Int): ApiEnvelope<LiveSessionsDto> =
+        ok(LiveSessionsDto())
 }

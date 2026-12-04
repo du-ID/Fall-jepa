@@ -261,6 +261,33 @@ data class LiveSessionDto(
     @SerializedName("media_ready") val mediaReady: Boolean = false,
 )
 
+/** 设备近期预览会话列表项（GET /devices/{id}/live-sessions 返回 {items,total}）。 */
+data class LiveSessionItemDto(
+    @SerializedName("session_id") val sessionId: String,
+    @SerializedName("camera_id") val cameraId: String? = null,
+    @SerializedName("status") val status: String = "ENDED",
+    @SerializedName("recording_url") val recordingUrl: String? = null,
+    @SerializedName("recording_duration_ms") val recordingDurationMs: Int? = null,
+    @SerializedName("viewer_count") val viewerCount: Int = 0,
+    @SerializedName("created_at") val createdAt: Long = 0L,
+) {
+    fun toModel() = com.falljepa.mobile.data.LiveSessionItem(
+        sessionId = sessionId,
+        cameraId = cameraId,
+        status = status,
+        recordingUrl = recordingUrl,
+        createdAt = createdAt,
+        recordingDurationMs = recordingDurationMs,
+        viewerCount = viewerCount,
+    )
+}
+
+/** 近期预览会话列表（后端返回 {items,total}，非标准分页）。 */
+data class LiveSessionsDto(
+    @SerializedName("items") val items: List<LiveSessionItemDto> = emptyList(),
+    @SerializedName("total") val total: Int = 0,
+)
+
 /* ------------------------------------------------------------------ *
  *  WebSocket envelope (Section 7)
  * ------------------------------------------------------------------ */

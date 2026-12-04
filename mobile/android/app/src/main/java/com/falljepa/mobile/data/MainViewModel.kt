@@ -62,6 +62,10 @@ data class UiState(
     /** 当前账号绑定的住户（家属端“我绑定了谁”）。 */
     val bindings: List<CareBinding> = emptyList(),
     val bindingsError: String? = null,
+    /** 当前设备近期预览会话（多通道各一条，含按通道的录像地址）。 */
+    val deviceSessions: List<LiveSessionItem> = emptyList(),
+    val deviceSessionsLoading: Boolean = false,
+    val deviceSessionsError: String? = null,
 ) {
     val openAlarms: List<Alarm> get() = alarms.filter { it.state.isOpen }
     val recentAlarms: List<Alarm> get() = alarms.filter { !it.state.isOpen }
@@ -104,6 +108,7 @@ class MainViewModel(
     private var eventLookupJob: Job? = null
     private var alarmActionJob: Job? = null
     private var signOutJob: Job? = null
+    private var deviceSessionsJob: Job? = null
 
     init {
         // Deliberately not booting here: the Activity injects [cache] right after the
@@ -182,6 +187,7 @@ class MainViewModel(
         alarmLookupJob?.cancel()
         eventLookupJob?.cancel()
         alarmActionJob?.cancel()
+        deviceSessionsJob?.cancel()
         closeSocket?.invoke()
         closeSocket = null
 
@@ -233,6 +239,26 @@ class MainViewModel(
                 is LiveSessionCoordinator.Result.Refused -> {
                     android.util.Log.w("FjLive", "refused ${r.code} ${r.message}")
                     _state.update { it.copy(liveSource = null, liveError = r.message) }
+                }
+            }
+        }
+    }
+
+    /** 加载当前设备的近期预览会话（多通道各一条，含录像地址）。 */
+    fun loadDeviceSessions(deviceId: String?) {
+        if (deviceId.isNullOrBlank()) {
+            _state.update { it.copy(deviceSessions = emptyList(), deviceSessionsError = null) }
+            return
+        }
+        deviceSessionsJob?.cancel()
+        _state.update { it.copy(deviceSessionsLoading = true, deviceSessionsError = null) }
+        deviceSessionsJob = viewModelScope.launch {
+            when (val r = repo.deviceLiveSessions(deviceId)) {
+                is Outcome.Ok -> _state.update {
+                    it.copy(deviceSessions = r.value, deviceSessionsLoading = false)
+                }
+                is Outcome.Err -> _state.update {
+                    it.copy(deviceSessions = emptyList(), deviceSessionsLoading = false, deviceSessionsError = r.message)
                 }
             }
         }

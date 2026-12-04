@@ -208,4 +208,43 @@ class DtoConversionTest {
         assertThat(m.isActive).isTrue()
         assertThat(m.relation).isNull()
     }
+
+    @Test
+    fun `device live sessions parse channel and recording url`() {
+        val json = """
+            {
+              "items": [
+                {
+                  "session_id": "s-1",
+                  "device_id": "dev-1",
+                  "camera_id": "cam-b",
+                  "status": "ENDED",
+                  "recording_status": "READY",
+                  "recording_url": "https://host/live-recordings/s-1__cam-b.mjpg?token=t",
+                  "recording_duration_ms": 12000,
+                  "viewer_count": 2,
+                  "created_at": 1700000000000
+                }
+              ],
+              "total": 1
+            }
+        """.trimIndent()
+
+        val page = gson.fromJson(json, LiveSessionsDto::class.java)
+        assertThat(page.total).isEqualTo(1)
+        val item = page.items.first().toModel()
+        assertThat(item.sessionId).isEqualTo("s-1")
+        assertThat(item.cameraId).isEqualTo("cam-b")
+        assertThat(item.status).isEqualTo("ENDED")
+        assertThat(item.recordingUrl).contains("__cam-b.mjpg")
+        assertThat(item.recordingDurationMs).isEqualTo(12000)
+        assertThat(item.viewerCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `device live sessions tolerate empty list`() {
+        val page = gson.fromJson("""{"items":[],"total":0}""", LiveSessionsDto::class.java)
+        assertThat(page.items).isEmpty()
+        assertThat(page.total).isEqualTo(0)
+    }
 }

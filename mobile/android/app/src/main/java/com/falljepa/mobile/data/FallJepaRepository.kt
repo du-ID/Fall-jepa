@@ -211,6 +211,10 @@ class FallJepaRepository {
     suspend fun liveSession(deviceId: String, cameraId: String? = null): Outcome<LiveSessionDto> =
         call { api.liveSession(deviceId, LiveSessionRequest(cameraId)) }
 
+    /** 设备近期预览会话（多通道各一条，含录像地址）。 */
+    suspend fun deviceLiveSessions(deviceId: String, limit: Int = 10): Outcome<List<LiveSessionItem>> =
+        call { api.deviceLiveSessions(deviceId, limit) }.map { page -> page.items.map { it.toModel() } }
+
     // ---- realtime ------------------------------------------------------
     fun openSocket(
         onStatus: (LiveStatus) -> Unit,
