@@ -275,7 +275,8 @@ private fun FallJepaApp(
         openAlarmId != null -> openedAlarm?.deviceId
         else -> state.device?.deviceId.takeIf { demoPreview == null }
     }
-    val previewCameraId = if (openAlarmId != null) openedAlarm?.cameraId else null
+    var selectedCameraId by remember { mutableStateOf<String?>(null) }
+    val previewCameraId = if (openAlarmId != null) openedAlarm?.cameraId else selectedCameraId
     LaunchedEffect(previewDeviceId, previewCameraId, state.signedOut) {
         if (!state.signedOut) vm.prepareLiveSession(previewDeviceId, previewCameraId)
     }
@@ -410,9 +411,11 @@ private fun FallJepaApp(
                             } else null,
                             onOpenAlarm = ::openAlarm,
                             onTapFullscreen = { fullscreen = true },
-                            onSelectDevice = vm::selectDevice,
+                            onSelectDevice = { selectedCameraId = null; vm.selectDevice(it) },
                             onRetry = { vm.retry() },
                             onRetryLive = { vm.prepareLiveSession(previewDeviceId, previewCameraId) },
+                            selectedCameraId = selectedCameraId,
+                            onSelectCamera = { selectedCameraId = it },
                         )
                         FjTab.HISTORY -> HistoryScreen(
                             state = state,

@@ -44,6 +44,13 @@ data class Resident(
     val deviceId: String? = null,
 )
 
+/** 一台 Edge 设备下的摄像头通道；多通道时可让值班/家属按通道选流。 */
+data class Camera(
+    val cameraId: String,
+    val name: String,
+    val sourceStatus: String? = null,
+)
+
 data class Device(
     val deviceId: String,
     val name: String,
@@ -57,6 +64,7 @@ data class Device(
     val memory: Int? = null,
     val cameraStatus: String? = null,
     val room: String? = null,
+    val cameras: List<Camera> = emptyList(),
 ) {
     val isOnline: Boolean get() = status.equals("ONLINE", ignoreCase = true)
 }

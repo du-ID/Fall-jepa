@@ -81,6 +81,20 @@ data class ResidentDto(
     )
 }
 
+/** 设备摄像头通道（后端 devices.cameras JSON 列表，元素 schema 宽松）。 */
+data class CameraDto(
+    @SerializedName("camera_id") val cameraId: String? = null,
+    @SerializedName("room_name") val roomName: String? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("source_status") val sourceStatus: String? = null,
+) {
+    fun toModel() = Camera(
+        cameraId = cameraId ?: "",
+        name = name ?: roomName ?: cameraId ?: "通道",
+        sourceStatus = sourceStatus,
+    )
+}
+
 data class DeviceDto(
     @SerializedName("device_id") val deviceId: String,
     @SerializedName("name") val name: String,
@@ -93,6 +107,7 @@ data class DeviceDto(
     @SerializedName("gpu_percent") val gpu: Double? = null,
     @SerializedName("memory_percent") val memory: Double? = null,
     @SerializedName("room_name") val roomName: String? = null,
+    @SerializedName("cameras") val cameras: List<CameraDto>? = null,
 ) {
     fun toModel() = Device(
         deviceId = deviceId,
@@ -107,6 +122,7 @@ data class DeviceDto(
         memory = memory?.toInt(),
         cameraStatus = null,
         room = roomName,
+        cameras = cameras.orEmpty().map { it.toModel() }.filter { it.cameraId.isNotBlank() },
     )
 }
 

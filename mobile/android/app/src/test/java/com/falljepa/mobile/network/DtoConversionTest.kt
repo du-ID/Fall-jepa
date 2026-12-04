@@ -153,7 +153,11 @@ class DtoConversionTest {
               "name": "客厅摄像头",
               "device_status": "ONLINE",
               "model_version": "1.3.0", "risk": 0.42, "risk_level": "WATCH",
-              "fps": 25, "cpu_percent": 42, "gpu_percent": 61, "memory_percent": 38
+              "fps": 25, "cpu_percent": 42, "gpu_percent": 61, "memory_percent": 38,
+              "cameras": [
+                { "camera_id": "cam-a", "room_name": "客厅" },
+                { "camera_id": "cam-b", "name": "卧室" }
+              ]
             }
             """.trimIndent(),
             DeviceDto::class.java,
@@ -164,6 +168,9 @@ class DtoConversionTest {
         assertThat(dev.fps).isEqualTo(25)
         assertThat(dev.cpu).isEqualTo(42)
         assertThat(dev.riskLevel).isEqualTo(RiskLevel.WATCH)
+        assertThat(dev.cameras.map { it.cameraId }).containsExactly("cam-a", "cam-b").inOrder()
+        assertThat(dev.cameras[0].name).isEqualTo("客厅")
+        assertThat(dev.cameras[1].name).isEqualTo("卧室")
     }
 
     @Test

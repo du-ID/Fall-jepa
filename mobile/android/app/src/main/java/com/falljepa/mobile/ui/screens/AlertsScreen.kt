@@ -59,6 +59,8 @@ fun AlertsScreen(
     onSelectDevice: (String) -> Unit = {},
     onRetry: () -> Unit = {},
     onRetryLive: () -> Unit,
+    selectedCameraId: String? = null,
+    onSelectCamera: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val open = state.openAlarms
@@ -84,6 +86,8 @@ fun AlertsScreen(
                     onSelectDevice = onSelectDevice,
                     onTapFullscreen = onTapFullscreen,
                     onRetryLive = onRetryLive,
+                    selectedCameraId = selectedCameraId,
+                    onSelectCamera = onSelectCamera,
                     modifier = gutter,
                 )
             }
@@ -176,6 +180,8 @@ private fun CameraPreviewCard(
     onSelectDevice: (String) -> Unit,
     onTapFullscreen: () -> Unit,
     onRetryLive: () -> Unit,
+    selectedCameraId: String?,
+    onSelectCamera: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val device = state.device ?: return
@@ -196,6 +202,9 @@ private fun CameraPreviewCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionLabel(if (demoSource != null) "演示监控" else "实时监控", modifier = Modifier.weight(1f))
+                if (device.cameras.size > 1) {
+                    CameraChannelMenu(device.cameras, selectedCameraId, onSelectCamera)
+                }
                 if (onTogglePreview != null) {
                     TextButton(onClick = onTogglePreview) {
                         Text(if (demoSource != null) "查看实时监控" else "查看演示监控")
@@ -213,6 +222,56 @@ private fun CameraPreviewCard(
                     sourcePending = liveSource == null && liveError == null && !state.offline,
                     sourceError = liveError,
                     onRetrySource = onRetryLive,
+                )
+            }
+        }
+    }
+}
+
+/** 多摄像头设备：在"实时/演示监控"标题旁选择通道，选中即切换预览流。 */
+@Composable
+private fun CameraChannelMenu(
+    cameras: List<Camera>,
+    selectedCameraId: String?,
+    onSelectCamera: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val current = cameras.firstOrNull { it.cameraId == selectedCameraId } ?: cameras.first()
+    Box {
+        Row(
+            modifier = Modifier
+                .clickable(role = Role.Button) { open = true }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                current.name,
+                color = FjColors.accent,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(4.dp))
+            FjGlyphs.ChevronDown(size = 14.dp, color = FjColors.accent)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.background(FjColors.surfaceRaised),
+        ) {
+            cameras.forEach { cam ->
+                val on = cam.cameraId == current.cameraId
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            cam.name,
+                            color = if (on) FjColors.accent else FjColors.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        if (!on) onSelectCamera(cam.cameraId)
+                    },
                 )
             }
         }
