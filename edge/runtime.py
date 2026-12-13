@@ -1,4 +1,4 @@
-"""Causal input windows and isolated ONNX inference for the supplied B41_HEAD package."""
+"""Causal input windows and isolated ONNX inference for the supplied F42 package."""
 
 from __future__ import annotations
 
@@ -19,14 +19,15 @@ _ALGORITHM = Path(__file__).resolve().parents[1] / "Fall-JEPA-designed for ICT-v
 if _ALGORITHM.is_dir():
     sys.path.insert(0, str(_ALGORITHM))
 
-from fall_jepa.video_io import estimate_motion_states_iter
+from fall_jepa.config import default_config
+from fall_jepa.human import HumanMotion
 
 
-MODEL_VERSION = "ICT-v1.0-B41_HEAD"
-MODEL_FILES = ("B41_clip.onnx", "B41_head.onnx")
+MODEL_VERSION = "ICT-v1.0-F42"
+MODEL_FILES = ("F42_clip.onnx", "F42_head.onnx")
 CLIP_SIZE = 8
 _FRAME_SHAPE = (CLIP_SIZE, 3, 224, 224)
-_MOTION_SHAPE = (CLIP_SIZE, 6)
+_MOTION_SHAPE = (CLIP_SIZE, 8)
 
 
 def resolve_model_dir(model_dir: str | Path | None = None) -> Path:
@@ -39,7 +40,7 @@ def resolve_model_dir(model_dir: str | Path | None = None) -> Path:
     for directory in candidates:
         if all((directory / filename).is_file() for filename in MODEL_FILES):
             return directory.resolve()
-    raise FileNotFoundError(f"找不到 B41_HEAD 模型（{'、'.join(MODEL_FILES)}），已检查：{', '.join(map(str, candidates))}")
+    raise FileNotFoundError(f"找不到 F42 模型（{'、'.join(MODEL_FILES)}），已检查：{', '.join(map(str, candidates))}")
 
 
 @dataclass(frozen=True)
@@ -66,13 +67,14 @@ class _Clip:
 
 
 class _FrameSampler:
-    def __init__(self, sample_fps: float, stride_seconds: float):
+    def __init__(self, sample_fps: float, stride_seconds: float, cfg=None):
         steps = float(sample_fps * stride_seconds)
         if sample_fps != 8 or not math.isfinite(steps) or steps < 1 or not steps.is_integer():
-            raise ValueError("B41_HEAD 需要以 8 Hz 采样，clip 步长必须为采样间隔的整数倍")
+            raise ValueError("F42 需要以 8 Hz 采样，clip 步长必须为采样间隔的整数倍")
         self._period = 1 / sample_fps
         self._stride = int(steps)
         self._stream = 0
+        self._cfg = cfg if cfg is not None else default_config().data
         self.reset()
 
     def reset(self) -> None:
@@ -84,6 +86,7 @@ class _FrameSampler:
         self._sample_index = 0
         self._next_clip = CLIP_SIZE - 1
         self._sampled = deque(maxlen=CLIP_SIZE)
+        self._motion = HumanMotion(self._cfg)
 
     def push(self, frame: np.ndarray, timestamp: float) -> list[_Clip]:
         if frame.dtype != np.uint8 or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
@@ -114,10 +117,12 @@ class _FrameSampler:
             nearest = self._previous if distance < 0 else frame
             rgb = cv2.cvtColor(nearest, cv2.COLOR_BGR2RGB)
             resized = cv2.resize(rgb, (224, 224), interpolation=cv2.INTER_AREA).transpose(2, 0, 1)
-            self._sampled.append((target, rgb, resized))
+            state, _mask, _row = self._motion.update(rgb, target, frame_index=self._sample_index)
+            self._sampled.append((target, rgb, resized, state))
             if self._sample_index == self._next_clip:
-                times, samples, tensors = zip(*self._sampled)
-                clips.append(_Clip(np.stack(tensors), estimate_motion_states_iter(samples), times[0], timestamp, frame_interval, self._stream))
+                times, _rgbs, tensors, states = zip(*self._sampled)
+                clips.append(_Clip(np.stack(tensors), np.stack(states), times[0], timestamp,
+                                   frame_interval, self._stream))
                 self._next_clip += self._stride
             self._sample_index += 1
             target = self._origin + self._sample_index * self._period
@@ -146,14 +151,15 @@ class _OnnxModel:
         if clip.stream != self._stream:
             self._history.clear()
             self._stream = clip.stream
-        context, logit, current, future, curve = self._clip.run(
-            ["clip_context", "clip_logit", "current_probability", "future_probability", "future_risk_curve"],
+        context, logit, current, future, curve, future_logit = self._clip.run(
+            ["clip_context", "clip_logit", "current_probability", "future_probability",
+             "future_risk_curve", "future_logit"],
             {"frames": clip.frames[None], "history_motion": clip.motion[None]},
         )
-        self._history.append((clip.start, context[0], logit[0]))
+        self._history.append((clip.start, context[0], logit[0], future_logit[0]))
         while clip.start - self._history[0][0] > self._history_seconds:
             self._history.popleft()
-        starts, contexts, logits = zip(*self._history)
+        starts, contexts, logits, future_logits = zip(*self._history)
         times = np.asarray([start - starts[0] for start in starts], dtype=np.float32)
         duration = max(1 / 8, clip.observed_until + clip.frame_interval - starts[0])
         count = len(times)
@@ -162,6 +168,7 @@ class _OnnxModel:
             {
                 "clip_context": np.stack(contexts)[None],
                 "clip_logits": np.asarray(logits, dtype=np.float32)[None],
+                "future_logits": np.asarray(future_logits, dtype=np.float32)[None],
                 "clip_mask": np.ones((1, count), dtype=bool),
                 "clip_time": times[None],
                 "video_duration": np.asarray([duration], dtype=np.float32),
@@ -316,5 +323,5 @@ def self_test(model_dir: str | Path | None = None) -> dict:
         result = predictor.push(frame, index / 8) or result
     scores = (result.risk, result.current_probability, result.future_probability, *result.future_risk_curve) if result else ()
     if result is None or result.clip_count != 4 or not result.temporal_valid or not all(0 <= value <= 1 for value in scores):
-        raise RuntimeError("B41_HEAD 推理自检输出无效")
+        raise RuntimeError("F42 推理自检输出无效")
     return {"provider": "CPUExecutionProvider", "model_dir": str(directory), **asdict(result)}

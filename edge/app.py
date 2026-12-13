@@ -32,7 +32,7 @@ def unix_ms():
 
 
 def _semver(value):
-    """把 'ICT-v1.0-B41_HEAD' 之类模型版本归一化为后端要求的 x.y.z。"""
+    """把 'ICT-v1.0-F42' 之类模型版本归一化为后端要求的 x.y.z。"""
     import re
 
     match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", value or "")

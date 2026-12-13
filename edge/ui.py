@@ -787,7 +787,7 @@ class NodePage(QWidget):
         current = self.service.get_state()["model"]
         root = self.service.root / "models"
         available = [path.name for path in root.glob("*") if path.is_dir()
-                     and (path / "B41_clip.onnx").is_file() and (path / "B41_head.onnx").is_file()]
+                     and (path / "F42_clip.onnx").is_file() and (path / "F42_head.onnx").is_file()]
         available = sorted(set([current, self.service.model_updates.base[1], *available]))
         dialog = QDialog(self)
         dialog.setWindowTitle("节点模型版本")

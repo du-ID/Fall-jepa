@@ -15,7 +15,7 @@ import requests
 from . import VERSION
 from .config import write_json
 
-FILES = {"B41_clip.onnx", "B41_head.onnx"}
+FILES = {"F42_clip.onnx", "F42_head.onnx"}
 MAX_BYTES = 512 * 1024 * 1024
 
 

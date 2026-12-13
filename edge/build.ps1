@@ -28,9 +28,11 @@ try {
         "--add-data", "$workspace/common/contracts/enums;common/contracts/enums",
         "--add-data", "$workspace/common/contracts/asyncapi;common/contracts/asyncapi",
         "--collect-binaries", "onnxruntime",
-        "--exclude-module", "torch", "--exclude-module", "torchvision", "--exclude-module", "scipy",
+        "--add-data", "$algorithm/weights/person_ssdlite320.pth;weights",
+        "--copy-metadata", "torch", "--copy-metadata", "torchvision",
+        "--exclude-module", "scipy",
         "--exclude-module", "pandas", "--exclude-module", "matplotlib", "--exclude-module", "IPython",
-        "--exclude-module", "pytest", "--exclude-module", "sympy",
+        "--exclude-module", "pytest",
         "--exclude-module", "onnxruntime.transformers", "--exclude-module", "pkg_resources",
         (Join-Path $project "launch.py")
     )

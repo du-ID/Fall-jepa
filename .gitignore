@@ -41,8 +41,12 @@ deploy/audit_logs.json
 .arts/
 ICT/models/
 ICT/weights/
+Fall-JEPA-designed for ICT-v1.0-powered by V4.1/models/
+Fall-JEPA-designed for ICT-v1.0-powered by V4.1/weights/
 *.zip
 *.mp4
+*.avi
+*.pth
 .merkle-snapshot.json
 
 # --- 系统 ---

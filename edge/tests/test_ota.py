@@ -35,17 +35,17 @@ class Response:
 
 class ModelUpdateTest(TestCase):
     def test_verified_install_rejection_and_rollback(self):
-        archive = bundle({"B41_clip.onnx": b"clip fixture", "B41_head.onnx": b"head fixture"})
+        archive = bundle({"F42_clip.onnx": b"clip fixture", "F42_head.onnx": b"head fixture"})
         metadata = dict(model_version="1.4.0", artifact_url="https://example.test/model.zip",
                         sha256=sha256(archive).hexdigest(), size_bytes=len(archive), min_edge_version="1.0.0")
         with TemporaryDirectory(dir=Path("edge/.build").resolve(), ignore_cleanup_errors=True) as temp:
             root = Path(temp)
-            previous = (root / "original", "ICT-v1.0-B41_HEAD")
+            previous = (root / "original", "ICT-v1.0-F42_HEAD")
             updates = ModelUpdates(root / "ota", *previous)
             read = []
 
             def check(path, version):
-                read.append((path / "B41_head.onnx").read_bytes())
+                read.append((path / "F42_head.onnx").read_bytes())
                 self.assertEqual(version, "1.4.0")
 
             with patch("edge.ota.requests.get", return_value=Response(archive)):

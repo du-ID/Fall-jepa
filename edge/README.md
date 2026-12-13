@@ -1,6 +1,6 @@
 # Fall-JEPA Edge
 
-Windows 边缘推理应用。Edge 从本地文件、USB 摄像头或 RTSP 流取帧，使用 Fall-JEPA B41_HEAD 在本机计算风险。PC Manager 可通过真实模式使用 PC 中继接收 Edge 视频、状态、事件和录像。Edge 也支持向已有 Cloud 发送 MQTT 消息以接入 PC Manager 和 Mobile。桌面界面的逐项核对见 [Checklist Design 审阅报告](checklist-audit.md)。
+Windows 边缘推理应用。Edge 从本地文件、USB 摄像头或 RTSP 流取帧，使用 Fall-JEPA F42 在本机计算风险。PC Manager 可通过真实模式使用 PC 中继接收 Edge 视频、状态、事件和录像。Edge 也支持向已有 Cloud 发送 MQTT 消息以接入 PC Manager 和 Mobile。桌面界面的逐项核对见 [Checklist Design 审阅报告](checklist-audit.md)。
 
 ## 启动
 
@@ -56,9 +56,9 @@ PC Manager 登录页选「Cloud」，设置 REST 为 `http://127.0.0.1:8765`，W
 
 ## 模型、风险与录像
 
-- 打包版本附带 `B41_clip.onnx` 与 `B41_head.onnx`，随包模型版本为 `ICT-v1.0-B41_HEAD`。Edge 使用 ONNX Runtime CPU 执行提供程序。从源码运行时，默认查找工作区算法包，也可在配置的 `model_dir` 中指定完整配对的导出文件。
+- 打包版本附带 `F42_clip.onnx` 与 `F42_head.onnx`，随包模型版本为 `ICT-v1.0-F42`。Edge 使用 ONNX Runtime CPU 执行提供程序。从源码运行时，默认查找工作区算法包，也可在配置的 `model_dir` 中指定完整配对的导出文件。
 - 画面按 8 Hz 采样，首次模型调用需积累 8 帧。Cross-clip head 使用当前及历史 clip 计算风险。Edge 将 0 到 1 的模型分数平滑后上报为 `risk`，再根据阈值和持续时长给出 `SAFE`、`WARNING`、`CRITICAL`。只有进入 `CRITICAL` 时生成本地事件。实机测试应以部署场景中采集的验证视频确定阈值与触发时长。达到阈值的时间与落地前提前量是不同指标，当前交付没有经部署验证的提前量。
-- 视频预览默认显示按低频运行的 OpenCV HOG 人体检测及 IoU 简易轨迹。遮挡、躺卧和快速姿态切换可能导致漏框或换轨。`vision_enabled: false` 可关闭预览标记。B41_HEAD 使用完整画面独立推理，诊断框和轨迹不参与评分。
+- 视频预览默认显示按低频运行的 OpenCV HOG 人体检测及 IoU 简易轨迹。遮挡、躺卧和快速姿态切换可能导致漏框或换轨。`vision_enabled: false` 可关闭预览标记。F42 使用完整画面独立推理，诊断框和轨迹不参与评分。
 - 事件触发后从滚动缓存提取短片，录像目标窗口为触发前 5 秒至触发后 10 秒。窗口实际长度取决于输入已持续时长、源结束和断流情况。配置 PC 中继后，实时帧会转发至中继供 PC 预览，中继仅保存事件短片。配置外部 Cloud 的录像上传接口后，事件短片也会按对应授权上传至 OBS。
 - 本地事件是模型的识别结果。PC 中继根据 Edge 的严重风险事件生成待处置告警。外部 Cloud 路径使用 Cloud 的规则与告警服务。告警通过 `event_id` 与对应的事件关联。
 
@@ -100,7 +100,7 @@ Edge 使用公共 [MQTT Envelope Schema](../common/contracts/json-schema/edge-mq
 ### 命令与模型更新
 
 - `COMMAND` 的 `payload` 包含 `command_id`、`command_type` 及按需提供的 `parameters`。`PING` 用于检查下发与回执。`RESTART_INFERENCE` 重启推理并保留视频源设置。`UPDATE_CONFIG` 支持 `parameters.risk` 内的 `warning`、`critical`、`smoothing`、`hold_seconds`、`recovery_seconds`。PC Manager 现有操作可通过 `parameters.warning_threshold` 或 `parameters.critical_threshold` 更新单一阈值。只传出需要变更的字段，配置在下一次有效预测时生效并保留当前风险状态。[命令载荷草案](../common/contracts/json-schema/edge-command-request.schema.json)
-- `MODEL_UPDATE` 的 `payload` 使用 `deployment_id`、`model_id`、`model_version`、`url` 与 `sha256`，可附目标 `device_ids`、`size_bytes` 和 `min_edge_version`。下载 URL 必须是 HTTPS，ZIP 根目录必须恰好包含 `B41_clip.onnx`、`B41_head.onnx`。SHA256 与可选的字节数针对 ZIP 整体。更新先下载到临时目录，校验和推理自测通过后切换，切换后检查失败恢复上一版本。[模型更新载荷草案](../common/contracts/json-schema/edge-model-update.schema.json)
+- `MODEL_UPDATE` 的 `payload` 使用 `deployment_id`、`model_id`、`model_version`、`url` 与 `sha256`，可附目标 `device_ids`、`size_bytes` 和 `min_edge_version`。下载 URL 必须是 HTTPS，ZIP 根目录必须恰好包含 `F42_clip.onnx`、`F42_head.onnx`。SHA256 与可选的字节数针对 ZIP 整体。更新先下载到临时目录，校验和推理自测通过后切换，切换后检查失败恢复上一版本。[模型更新载荷草案](../common/contracts/json-schema/edge-model-update.schema.json)
 
 ### 事件录像与实时视频
 
@@ -161,7 +161,7 @@ Start-Process -FilePath $exe -ArgumentList ('--self-test --report "{0}"' -f $rep
 Get-Content -Encoding UTF8 -LiteralPath $report
 ```
 
-当前版本已验证本地文件解码、B41_HEAD CPU 推理、Windows 推理子进程、风险持续判定、15 秒事件录像、SQLite 待发队列、MQTT/TLS、本机 Broker 重连补传以及模拟 OTA 哈希拒绝与回滚。正式 IoTDA、OBS、实体 RTSP/USB 摄像头、故障注入及比赛机器的并发与延迟仍需现场验收。首版每个运行实例接入一个视频源。录像保存在本地数据目录，交付版当前由部署人员管理本机保留周期。
+当前版本已验证本地文件解码、F42 CPU 推理、Windows 推理子进程、风险持续判定、15 秒事件录像、SQLite 待发队列、MQTT/TLS、本机 Broker 重连补传以及模拟 OTA 哈希拒绝与回滚。正式 IoTDA、OBS、实体 RTSP/USB 摄像头、故障注入及比赛机器的并发与延迟仍需现场验收。首版每个运行实例接入一个视频源。录像保存在本地数据目录，交付版当前由部署人员管理本机保留周期。
 
 ## 产品设计参考
 
