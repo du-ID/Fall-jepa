@@ -48,6 +48,9 @@ def enter_with_typing(self):
 IsolatedPython.__enter__ = enter_with_typing
 runpy.run_module("PyInstaller", run_name="__main__")
 '@
+New-Item -ItemType Directory -Force -Path $build | Out-Null
+$bootFile = Join-Path $build "pyinstaller_bootstrap.py"
+[System.IO.File]::WriteAllText($bootFile, $bootstrap, (New-Object System.Text.UTF8Encoding $false))
 $name = if ($Console) { "Fall-JEPA-Edge-Debug" } else { "Fall-JEPA-Edge" }
 $displayMode = if ($Console) { "--console" } else { "--windowed" }
 if ($Console) { $dist = $build }
@@ -101,7 +104,7 @@ try {
         $pathArguments += @("--paths", $dependency)
     }
     $args = $pathArguments + $args
-    & $Python -c $bootstrap $dependencies.Count @dependencies @args
+    & $Python $bootFile $dependencies.Count @dependencies @args
     if ($LASTEXITCODE -ne 0) {
         throw "PyInstaller exited with code $LASTEXITCODE."
     }
