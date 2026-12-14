@@ -12,7 +12,7 @@ $dist = Join-Path $project $ReleaseDir
 Push-Location -LiteralPath $workspace
 try {
     $media = Join-Path $project "resources"
-    $webEngineProcess = & $Python -c 'from pathlib import Path; import PySide6; print(Path(PySide6.__file__).parent / "QtWebEngineProcess.exe")'
+    $webEngineProcess = & $Python -c "from pathlib import Path; import PySide6; print(Path(PySide6.__file__).parent / 'QtWebEngineProcess.exe')"
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $webEngineProcess -PathType Leaf)) {
         throw "PySide6 QtWebEngineProcess.exe was not found in the selected Python environment."
     }
