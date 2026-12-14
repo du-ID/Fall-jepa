@@ -11,9 +11,9 @@
 | 包 | 内容 | 大小量级 | 是否需要 |
 |---|---|---|---|
 | `Fall-JEPA-deploy-core-<date>.zip` | 全部源码（backend / edge / pc_manager / mobile / common / deploy / docs）+ 配置模板 + 校验清单 | ~8 MB | **必须** |
-| `Fall-JEPA-deploy-models-<date>.zip` | `ICT/models/*.onnx`（B41_clip 75MB + B41_head 6.5MB）+ `ICT/weights/B41_head.pt`（81MB） | ~171 MB | 仅**源码跑 Edge** 需要；纯云端部署不需要 |
+| `Fall-JEPA-deploy-models-<date>.zip` | `Fall-JEPA-designed for ICT-v1.0-powered by V4.1/models/*.onnx`（F42_clip + F42_head）+ `weights/person_ssdlite320.pth`（F42 人体检测）+ `weights/F42_head.pt` | ~260 MB | 仅**源码跑 Edge 1.2.0(F42)** 需要；纯云端部署不需要 |
 | `Fall-JEPA-deploy-apk-<date>.zip` | `app-debug.apk`（50MB） | ~49 MB | 演示 Android 端需要；也可用 Android Studio 自行构建 |
-| `Fall-JEPA-deploy-clients-<date>.zip` | `pc_manager/dist`（1.2.0 / 1.3.0 的 exe 与 Setup 安装包）+ `edge/dist/Fall-JEPA-Edge`（PyInstaller 旧包） | ~625 MB | 想**免构建直接双击**客户端时需要；Edge 仍建议用源码方式（见 7.3） |
+| `Fall-JEPA-deploy-clients-<date>.zip` | `pc_manager/dist`（1.5.0 `EquiGuard.exe` 与 `EquiGuard-Setup.exe`）+ `edge/dist/Fall-JEPA-Edge`（1.2.0 F42 构建） | ~940 MB | 想**免构建直接双击**客户端时需要；Edge 也可用源码方式（见 7.3） |
 
 > 也可直接用 `git clone https://github.com/du-ID/Fall-jepa.git` 取 core 内容，等价。
 
@@ -58,7 +58,7 @@ cd /opt/falljepa
 若 Edge 要跑在这台（或在另一台机器跑源码 Edge），再解压模型：
 
 ```bash
-unzip Fall-JEPA-deploy-models-<date>.zip -d /opt/falljepa     # 得到 ICT/models、ICT/weights
+unzip Fall-JEPA-deploy-models-<date>.zip -d /opt/falljepa     # 得到 Fall-JEPA-designed for ICT-v1.0-powered by V4.1/{models,weights}
 ```
 
 ---

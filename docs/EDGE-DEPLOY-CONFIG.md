@@ -15,7 +15,7 @@ Edge 的 `edge/config.py` 会把 `device_id / camera_id / resident_id` 强制解
 | `source` | 现场视频源：`{"type":"rtsp","value":"rtsp://..."}` / `"file"` / `"webcam"` | 演示用本地 mp4 |
 | `mqtt` | 云端 MQTT 地址（`<server-host>:1883`，生产建议 8883+TLS） | 与后端 `falljepa-mqtt` 对应 |
 | `obs` | `cloud_base_url=https://<server-host>:8443`、`ingest_token_env=INGEST_AUTH_TOKEN` | 录像上传 |
-| `model_dir` | `ICT/models`（含 `B41_clip.onnx`、`B41_head.onnx`） | 由 models 包提供 |
+| `model_dir` | `Fall-JEPA-designed for ICT-v1.0-powered by V4.1/models`（含 `F42_clip.onnx`；人体检测权重 `person_ssdlite320.pth` 在同包 `weights/` 或 models 目录） | 由 models 包提供（Edge 1.2.0 / F42） |
 
 ## 2. 推荐的"最少配置"现场流程
 

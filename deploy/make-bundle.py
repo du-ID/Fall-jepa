@@ -12,7 +12,12 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = Path("E:/Android/deliver/bundles")
-MODEL_FILES = ["ICT/models/B41_clip.onnx", "ICT/models/B41_head.onnx", "ICT/weights/B41_head.pt"]
+MODEL_FILES = [
+    "Fall-JEPA-designed for ICT-v1.0-powered by V4.1/models/F42_clip.onnx",
+    "Fall-JEPA-designed for ICT-v1.0-powered by V4.1/models/F42_head.onnx",
+    "Fall-JEPA-designed for ICT-v1.0-powered by V4.1/weights/F42_head.pt",
+    "Fall-JEPA-designed for ICT-v1.0-powered by V4.1/weights/person_ssdlite320.pth",
+]
 DIST_ROOTS = ["pc_manager/dist", "edge/dist"]
 APK_FILE = "mobile/android/app/build/outputs/apk/debug/app-debug.apk"
 
