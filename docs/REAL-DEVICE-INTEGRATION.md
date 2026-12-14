@@ -64,7 +64,7 @@ python -m pc_manager
 ## 2. Edge 边缘端联调（Windows）
 
 ### 2.1 准备
-- 算法环境：安装 `edge/requirements.txt`，并准备 `fall_jepa` 算法包 + B41 模型（`model_dir` 指向）
+- 算法环境：安装 `edge/requirements.txt`（含 torch/torchvision），并准备 `Fall-JEPA-designed for ICT-v1.0-powered by V4.1` 算法包（F42：`models/F42_clip.onnx` + `weights/person_ssdlite320.pth`；`model_dir` 指向其 models 目录，runtime 默认自动定位）
 - 配置：复制 `edge/config.example.json` 为 `edge/config.json`，关键项：
 
 ```jsonc
