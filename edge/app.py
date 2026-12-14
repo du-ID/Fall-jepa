@@ -9,20 +9,22 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 
 import cv2
-import numpy as np
 import psutil
 
+from . import VERSION
 from .cloud import CloudBridge, HttpsUploadFinalizer, HttpsUploadTargetProvider, MqttConfig, ObsUploader, envelope
 from .config import SourceConfig
 from .enrollment import redeem_enrollment
 from .relay import RelayPublisher
-from .risk import RiskEngine
-from . import VERSION
-from .runtime import MODEL_VERSION, InferenceWorker, resolve_model_dir
+from .risk import LocalWarningUpdate, PredictionPolicy
+from .runtime import (
+    MAX_RESULT_AGE_SECONDS, MODEL_VERSION, InferenceWorker, prediction_is_current,
+    resolve_model_dir, self_test as model_self_test,
+)
 from .ota import ModelUpdates
 from .store import EventStore
 from .video import EventRecorder, VideoSource
-from .vision import VisionWorker
+from .vision import fresh_display_state
 
 LOG = logging.getLogger("edge")
 
@@ -32,7 +34,7 @@ def unix_ms():
 
 
 def _semver(value):
-    """把 'ICT-v1.0-F42' 之类模型版本归一化为后端要求的 x.y.z。"""
+    """把 'ICT-v1.0-F42_COMBO_LAST' 之类模型版本归一化为后端要求的 x.y.z。"""
     import re
 
     match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", value or "")
@@ -48,13 +50,14 @@ class EdgeService:
         self.resident = settings.values["resident_id"]
         self.state_lock = Lock()
         self.latest = None
+        self.latest_received_at = None
         self.state = dict(source="idle", cloud="disabled", relay="disabled", inference="idle", risk=None,
-                          prediction=None, inferred_at=None,
-                          model=MODEL_VERSION, event=None, error="", cpu=0.0, memory=0.0, pending=0, fps=None)
+                          prediction=None, inferred_at=None, warning=LocalWarningUpdate(), display_state=None,
+                          model=MODEL_VERSION, event=None, error="", cpu=0.0, memory=0.0, pending=0, fps=None,
+                          source_generation=0)
         self.store = EventStore(self.root / "edge.sqlite3")
         self.store.recover_recordings()
         self.recorder = EventRecorder(self.root / "recordings", self.clip_saved, self.clip_failed)
-        self.vision = VisionWorker() if settings.values["vision_enabled"] else None
         self.model_updates = ModelUpdates(self.root / "models", resolve_model_dir(settings.model_dir), MODEL_VERSION)
         self.model = self.model_updates.current()
         self.update_state(model=self.model[1])
@@ -70,7 +73,7 @@ class EdgeService:
         self.inference = None
         self.idle = Event()
         self.idle.set()
-        self.frames = Queue(maxsize=16)
+        self.frames = Queue(maxsize=4)
         self.aux = []
         cfg = dict(settings.values["mqtt"])
         cfg["password"] = os.environ.get(cfg.pop("password_env"), "")
@@ -82,14 +85,9 @@ class EdgeService:
                                     self.latest_frame, self.process_relay_command,
                                     lambda value: self.update_state(relay=value))
         obs = settings.values["obs"]
-        cloud_base = (obs.get("cloud_base_url") or "").strip()
-        token = os.environ.get(obs.get("ingest_token_env", "INGEST_AUTH_TOKEN"), "") or os.environ.get("INGEST_AUTH_TOKEN", "")
-        if cloud_base:
-            self.uploader = ObsUploader(HttpsUploadTargetProvider(cloud_base, self.device, token))
-            self.finalizer = HttpsUploadFinalizer(cloud_base, self.device, token)
-        else:
-            self.uploader = None
-            self.finalizer = None
+        token = os.environ.get(obs["token_env"], "")
+        self.uploader = ObsUploader(HttpsUploadTargetProvider(obs["signer_url"], token)) if obs["signer_url"] else None
+        self.finalizer = HttpsUploadFinalizer(obs["finalizer_url"], token) if obs["finalizer_url"] else None
 
     def start(self):
         if self.started or self.enrollment_restart_required:
@@ -129,11 +127,34 @@ class EdgeService:
     def get_state(self):
         with self.state_lock:
             state = {**self.state, "frame": self.latest}
-        observation = self.vision.latest if self.vision else None
-        if observation:
-            state["vision"] = (observation.timestamp_seconds,
-                               tuple((track.track_id, *track.box) for track in observation.tracks))
+            received_at = self.latest_received_at
+        frame = state["frame"]
+        state["source_now"] = (frame.source_seconds + max(0., time.monotonic() - received_at)
+                               if frame is not None and received_at is not None else None)
+        prediction = state["prediction"]
+        if (state["source"] == "streaming" and prediction is not None
+                and not self.prediction_is_current(prediction, state["source_now"])):
+            state.update(risk=None, inference="waiting", fps=None, inferred_at=None)
+        warning = state.get("warning") or LocalWarningUpdate()
+        if (state["source"] != "streaming" or state["source_now"] is None
+                or warning.observation_time is None
+                or not 0 <= state["source_now"] - warning.observation_time <= MAX_RESULT_AGE_SECONDS):
+            warning = LocalWarningUpdate()
+        if (warning.source == "model" and (warning.source_time is None
+                or not 0 <= state["source_now"] - warning.source_time <= MAX_RESULT_AGE_SECONDS)):
+            warning = LocalWarningUpdate()
+        state["warning"] = warning
+        display = (fresh_display_state(state.get("display_state"), state["source_now"], MAX_RESULT_AGE_SECONDS)
+                   if state["source"] == "streaming" else None)
+        state["display_state"] = display
+        state["display_score"] = display.display_score if display is not None else None
+        state["reason_zh"] = display.reason_zh if display is not None else ""
+        raw_level = state["risk"].level if state["risk"] is not None else None
+        state["business_level"] = ("CRITICAL" if raw_level == "CRITICAL"
+                                   else warning.business_level or raw_level)
         return state
+
+    prediction_is_current = staticmethod(prediction_is_current)
 
     def latest_frame(self):
         with self.state_lock:
@@ -142,8 +163,7 @@ class EdgeService:
         return None
 
     def relay_heartbeat(self):
-        with self.state_lock:
-            state = self.state.copy()
+        state = self.get_state()
         enrollment = self.settings.enrollment or {}
         active = state["source"] == "streaming" and state["inference"] == "ready"
         result = state["risk"] if active else None
@@ -151,6 +171,7 @@ class EdgeService:
         return dict(
             device_id=self.device, camera_id=self.camera, resident_id=self.resident,
             name=enrollment.get("name") or self.settings.instance_name or f"Edge {self.device[:8]}",
+            room_name=self.settings.room.get("name"),
             source_type=self.settings.source.type, source_status=state["source"],
             inference_status=state["inference"], model_version=state["model"],
             fps=state["fps"] if active else None, cpu=state["cpu"], memory=state["memory"],
@@ -189,15 +210,18 @@ class EdgeService:
     def start_source(self, source):
         self.capture_stop = Event()
         self.capture_done = Event()
-        self.frames = Queue(maxsize=16)
+        self.model_ready = Event()
+        # Retain brief decode bursts across a detector pass so the 8 Hz sampler
+        # sees the same source frames even while the preview is repainting.
+        self.frames = Queue(maxsize=4)
         self.reset.clear()
         self.idle.clear()
-        if self.vision:
-            self.vision.reset()
         with self.state_lock:
             self.latest = None
+            self.latest_received_at = None
             self.state.update(source="connecting", inference="waiting", risk=None, prediction=None, inferred_at=None,
-                              event=None, error="", fps=None)
+                              event=None, error="", fps=None, warning=LocalWarningUpdate(), display_state=None,
+                              source_generation=self.state["source_generation"] + 1)
         self.inference = Thread(target=self.infer_loop, name="edge-inference-supervisor", daemon=True)
         self.capture = Thread(target=self.capture_loop, args=(source,), name="edge-capture", daemon=True)
         self.inference.start()
@@ -210,6 +234,12 @@ class EdgeService:
 
     def capture_loop(self, source):
         try:
+            if source.type == 'file':
+                while not self.model_ready.wait(.1):
+                    if self.capture_stop.is_set():
+                        return
+                if self.capture_stop.is_set():
+                    return
             VideoSource(source, self.camera).run(self.capture_stop, self.publish_frame,
                                                  lambda status: self.update_state(source=status))
         except Exception:
@@ -221,12 +251,11 @@ class EdgeService:
     def publish_frame(self, item):
         with self.state_lock:
             self.latest = item
+            self.latest_received_at = time.monotonic()
         try:
             self.recorder.push(item)
         except (ValueError, OSError, cv2.error):
             LOG.exception("Recording frame skipped")
-        if self.vision:
-            self.vision.push(item.frame, item.source_seconds)
         try:
             self.frames.put_nowait(item)
         except Full:
@@ -237,14 +266,58 @@ class EdgeService:
             self.frames.put_nowait(item)
 
     def infer_loop(self):
-        risk = RiskEngine(self.settings.risk)
+        policy = PredictionPolicy(self.settings.risk)
         worker = None
         previous_model = None
-        last_telemetry = last_frame = last_prediction = None
+        last_telemetry = last_frame = None
         last_level = None
         retry_after = 0.0
+        startup_failures = 0
         try:
             while not self.capture_stop.is_set():
+                with self.model_lock:
+                    active_model = self.model
+                if active_model != previous_model:
+                    if worker:
+                        worker.close()
+                    worker = None
+                    self.model_ready.clear()
+                    policy.reset()
+                    last_telemetry = last_level = last_frame = None
+                    previous_model = active_model
+                    retry_after = 0.
+                    self.update_state(inference="loading", risk=None, prediction=None, inferred_at=None, fps=None,
+                                      warning=LocalWarningUpdate(), display_state=None)
+                if worker is None:
+                    if time.monotonic() < retry_after:
+                        self.capture_stop.wait(.1)
+                        continue
+                    try:
+                        self.update_state(inference='loading')
+                        worker = InferenceWorker(active_model[0], model_version=active_model[1])
+                        worker.start(cancel_event=self.capture_stop)
+                        startup_failures = 0
+                        self.model_ready.set()
+                        self.update_state(inference='warming')
+                    except (RuntimeError, OSError, ValueError):
+                        if self.capture_stop.is_set():
+                            break
+                        LOG.exception("Inference worker startup failed")
+                        if worker:
+                            worker.close()
+                        worker = None
+                        startup_failures += 1
+                        # Playback waits for model_ready before decoding its first frame.
+                        # A broken model must not leave a file job waiting forever.
+                        if startup_failures >= 3 and self.settings.source.type == "file":
+                            self.update_state(source="source_error", inference="error", risk=None, prediction=None,
+                                              error="模型连续三次启动失败，请检查模型文件和运行日志。")
+                            self.capture_stop.set()
+                            break
+                        retry_after = time.monotonic() + 2
+                        self.update_state(inference='retrying', risk=None, prediction=None,
+                                          error="推理异常，正在恢复", warning=LocalWarningUpdate(), display_state=None)
+                        continue
                 try:
                     item = self.frames.get(timeout=.2)
                 except Empty:
@@ -252,63 +325,69 @@ class EdgeService:
                         break
                     state = self.get_state()
                     if state["source"] in {"reconnecting", "connecting"} and state["inference"] != "waiting":
-                        self.update_state(risk=None, prediction=None, inferred_at=None, inference="waiting", fps=None)
+                        policy.reset()
+                        last_telemetry = last_level = None
+                        self.update_state(risk=None, prediction=None, inferred_at=None, inference="waiting", fps=None,
+                                          warning=LocalWarningUpdate(), display_state=None)
                     continue
-                with self.model_lock:
-                    active_model = self.model
-                discontinuity = last_frame is not None and item.source_seconds - last_frame > .9
+                # Keep current camera latency bounded when inference falls behind.
+                with self.state_lock:
+                    latest = self.latest
+                if latest is not None and latest.source_seconds - item.source_seconds > .25:
+                    continue
+                discontinuity = last_frame is not None and (item.source_seconds - last_frame > .9 or item.source_seconds < last_frame)
                 last_frame = item.source_seconds
-                if self.reset.is_set() or active_model != previous_model or discontinuity:
+                if self.reset.is_set() or discontinuity:
                     self.reset.clear()
-                    if worker:
-                        worker.close()
-                    worker = None
-                    risk = RiskEngine(self.settings.risk)
-                    last_telemetry = last_level = last_prediction = None
-                    previous_model = active_model
-                    self.update_state(inference="loading", risk=None, prediction=None, fps=None)
-                if time.monotonic() < retry_after:
-                    continue
+                    worker.reset()
+                    policy.reset()
+                    last_telemetry = last_level = None
+                    self.update_state(inference="warming", risk=None, prediction=None, inferred_at=None, fps=None,
+                                      warning=LocalWarningUpdate(), display_state=None)
                 try:
-                    if worker is None:
-                        worker = InferenceWorker(active_model[0], model_version=active_model[1])
                     prediction = worker.push(item.frame, item.source_seconds)
                 except (RuntimeError, OSError, ValueError):
+                    if self.capture_stop.is_set():
+                        break
                     LOG.exception("Inference worker failed")
                     if worker:
                         worker.close()
                     worker = None
+                    self.model_ready.clear()
                     retry_after = time.monotonic() + 2
-                    risk = RiskEngine(self.settings.risk)
-                    last_telemetry = last_level = last_prediction = None
+                    policy.reset()
+                    last_telemetry = last_level = None
                     self.update_state(inference="retrying", risk=None, prediction=None,
-                                      error="推理异常，正在恢复")
+                                      error="推理异常，正在恢复", warning=LocalWarningUpdate(), display_state=None)
                     continue
                 if not prediction:
                     continue
-                if not prediction.temporal_valid:
-                    self.update_state(inference="warming")
+                state = self.get_state()
+                decision = policy.observe(item, prediction, source=state['source'],
+                                          generation=state['source_generation'], now=state['source_now'],
+                                          config=self.settings.risk)
+                result, warning = decision.risk, decision.warning
+                updates = dict(inference=decision.inference, risk=result, prediction=prediction, fps=decision.fps,
+                               inferred_at=decision.inferred_at, warning=warning, display_state=decision.display_state)
+                if decision.new_prediction and state["error"] == "推理异常，正在恢复":
+                    updates["error"] = ""
+                self.update_state(**updates)
+                if result is None:
+                    last_telemetry = last_level = None
+                if not decision.new_prediction:
+                    if warning.entered and (result is None or result.level != 'CRITICAL'):
+                        self.play_local_warning(warning)
                     continue
-                risk.config = self.settings.risk
-                result = risk.push(prediction.risk, prediction.timestamp_seconds)
-                elapsed = item.source_seconds - last_prediction if last_prediction is not None else 0
-                inference_fps = 1 / elapsed if elapsed > 0 else None
-                last_prediction = item.source_seconds
-                with self.state_lock:
-                    self.state.update(inference="ready", risk=result, prediction=prediction, fps=inference_fps,
-                                      inferred_at=item.captured_at)
-                    if self.state["error"] == "推理异常，正在恢复":
-                        self.state["error"] = ""
-                identity = dict(camera_id=self.camera, risk=result.score,
-                                risk_level=result.level, model_version=prediction.model_version)
-                if self.resident:
-                    identity["resident_id"] = self.resident
+                identity = dict(camera_id=self.camera, resident_id=self.resident,
+                                risk=result.score, risk_level=result.level, model_version=_semver(prediction.model_version))
                 interval = {"SAFE": 4.0, "WARNING": 1.0, "CRITICAL": .5}[result.level]
                 if result.level != last_level or last_telemetry is None or item.source_seconds - last_telemetry >= interval:
-                    self.bridge.send("RISK_UPDATE", {**identity, "model_version": _semver(identity.get("model_version")), "inferred_at": item.captured_at})
+                    self.bridge.send("RISK_UPDATE", {**identity, "inferred_at": decision.inferred_at})
                     last_telemetry, last_level = item.source_seconds, result.level
                 if result.critical_entered:
                     self.create_event(identity, item)
+                elif warning.entered and result.level != "CRITICAL":
+                    self.play_local_warning(warning)
         except Exception:
             LOG.exception("Unexpected inference supervisor failure")
             self.update_state(error="推理管线异常，详见运行日志", inference="error")
@@ -319,14 +398,25 @@ class EdgeService:
             self.capture_done.wait(5)
             self.recorder.end_source()
             if self.get_state()["inference"] != "error":
-                self.update_state(inference="idle")
+                self.update_state(inference="idle", warning=LocalWarningUpdate(), display_state=None)
             if self.get_state()["source"] == "stopping":
                 self.update_state(source="idle", risk=None, prediction=None)
             self.idle.set()
 
+    def play_local_warning(self, warning=None):
+        if warning is not None:
+            LOG.info("Local early warning source=%s reason=%s at=%s", warning.source,
+                     warning.reason, warning.source_time)
+        if self.settings.values["sound_alert"] and os.name == "nt":
+            import winsound
+            try:
+                winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
+            except RuntimeError:
+                LOG.warning("Local early warning tone could not play")
+
     def create_event(self, identity, item):
         event_id = str(uuid4())
-        payload = {**identity, "model_version": _semver(identity.get("model_version")), "created_at": item.captured_at, "event_id": event_id, "video_expected": True}
+        payload = {**identity, "created_at": item.captured_at, "event_id": event_id}
         self.update_state(event=payload)
         if self.settings.values["sound_alert"] and os.name == "nt":
             import winsound
@@ -426,12 +516,10 @@ class EdgeService:
         is_ota = message["message_type"] == "MODEL_UPDATE"
         if is_ota:
             request_id, result_type = payload["deployment_id"], "UPDATE_RESULT"
-            result = dict(deployment_id=request_id,
-                          model_version=_semver(payload.get("model_version")),
-                          rolled_back=False)
+            result = dict(deployment_id=request_id, model_id=payload["model_id"], device_ids=[self.device])
         else:
             request_id, result_type = payload["command_id"], "COMMAND_RESULT"
-            result = dict(command_id=request_id)
+            result = dict(command_id=request_id, device_id=self.device, command_type=payload["command_type"])
         existing = self.store.command_receipt(request_id)
         if existing:
             if not relay:
@@ -455,15 +543,13 @@ class EdgeService:
                 if relay and self.idle.is_set():
                     raise ValueError("请先启动视频源")
                 self.reset.set()
-            result.update(result="SUCCESS", finished_at=unix_ms())
+            result.update(status="SUCCEEDED")
         except (ValueError, TypeError, KeyError, RuntimeError, OSError) as error:
             safe_message = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__
             if "://" in safe_message:
                 safe_message = "操作失败，详见 Edge 日志"
             LOG.warning("%s failed (%s)", result_type, type(error).__name__)
-            result.update(result="FAILED", finished_at=unix_ms(), message=safe_message[:300])
-            if is_ota:
-                result["rolled_back"] = True
+            result.update(status="FAILED", message=safe_message[:300])
         receipt = envelope(result_type, self.device, result, message.get("trace_id"))
         if relay:
             self.store.save_command_receipt(request_id, receipt)
@@ -474,19 +560,7 @@ class EdgeService:
 
     @staticmethod
     def check_model(path, version):
-        worker = InferenceWorker(path, model_version=version)
-        try:
-            worker.start()
-            sample = np.zeros((120, 160, 3), dtype=np.uint8)
-            answer = None
-            for index in range(14):
-                answer = worker.push(sample, index / 8) or answer
-            if not answer or not answer.temporal_valid or not all(
-                    0 <= score <= 1 for score in (answer.risk, answer.current_probability, answer.future_probability,
-                                                   *answer.future_risk_curve)):
-                raise RuntimeError("模型推理自检失败")
-        finally:
-            worker.close()
+        model_self_test(path, model_version=version)
 
     def install_model(self, payload):
         from zipfile import BadZipFile
@@ -515,15 +589,11 @@ class EdgeService:
                     return
                 try:
                     key, event_id = item["object_key"], item["event_id"]
-                    try:
-                        size_bytes = Path(item["clip_path"]).stat().st_size
-                    except OSError:
-                        size_bytes = None
                     if not key:
                         key = self.uploader.upload(event_id, Path(item["clip_path"]))
                         self.store.set_media(event_id, key, self.finalizer is None)
                     if self.finalizer:
-                        self.finalizer(key, size_bytes)
+                        self.finalizer(event_id, key)
                         self.store.set_media(event_id, key, True)
                 except Exception as error:
                     LOG.warning("OBS sync pending for %s (%s)", item["event_id"], type(error).__name__)
@@ -536,8 +606,6 @@ class EdgeService:
             self.capture.join(6)
         if self.inference:
             self.inference.join(35)
-        if self.vision:
-            self.vision.close()
         self.recorder.close()
         try:
             if flush_relay:

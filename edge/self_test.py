@@ -6,9 +6,8 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from .app import EdgeService
 from .cloud import envelope, topic_for, validate_message
-from .config import RiskConfig, SourceConfig
+from .config import RiskConfig, Settings, SourceConfig
 from .risk import RiskEngine
 from .runtime import self_test as model_test
 from .store import EventStore
@@ -20,9 +19,44 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def check_workspace(root, model_dir):
+    """Load the same Qt classes as the EXE without accessing an operator's profile."""
+    from PySide6.QtWidgets import QApplication
+
+    from .app import EdgeService
+    from .ui import EdgeWindow, PAGES
+
+    application = QApplication.instance() or QApplication(["Edge self-test", "-platform", "offscreen"])
+    settings = Settings(root)
+    settings.values["model_dir"] = model_dir
+    service = EdgeService(settings)
+    try:
+        window = EdgeWindow(service)
+        try:
+            window.show()
+            application.processEvents()
+            require(window.login.isVisible() and not service.started, "Login view did not open")
+            window.login.username.setText("test11")
+            window.login.password.setText("123456")
+            window.login.submit.click()
+            require(window.operator == "test11", "Local login failed")
+            for index, (route, title, _) in enumerate(PAGES):
+                if index == len(PAGES) // 2:
+                    window.change_theme()
+                    window.change_rail()
+                window.navigation[route].click()
+                application.processEvents()
+                require(window.pages[route].isVisible() and window.title.text() == title, f"Cannot open {route}")
+            window.sign_out()
+            require(not window.shell.isVisible() and window.operator is None, "Workspace did not lock")
+        finally:
+            window.close()
+    finally:
+        service.close()
+
+
 def run(model_dir=None, *, scratch_dir=None):
     result = model_test(model_dir)
-    EdgeService.check_model(Path(result["model_dir"]), result["model_version"])
     risk = RiskEngine(RiskConfig(.55, .85, 1, .5, 1))
     require(risk.push(.90, 0).level == "SAFE", "Risk hold failed")
     update = risk.push(.95, .5)
@@ -72,6 +106,7 @@ def run(model_dir=None, *, scratch_dir=None):
         require(reopened.pending_messages() == [message], "Persistent replay changed event identity")
         reopened.acknowledge_message(message["message_id"])
         require(reopened.pending_count() == 0 and len(reopened.recent()) == 1, "ACK deleted event or failed to clear outbox")
+        check_workspace(root / "workspace", result["model_dir"])
     return {"checks": {"file_source": "PASS", "onnx_cpu": "PASS", "inference_subprocess": "PASS",
                        "risk_hold": "PASS", "event_recording": "PASS", "persistent_outbox": "PASS",
-                       "mqtt_schema": "PASS"}, "model": result, "recorded_seconds": duration}
+                       "mqtt_schema": "PASS", "qt_workspace": "PASS"}, "model": result, "recorded_seconds": duration}

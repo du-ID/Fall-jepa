@@ -81,9 +81,11 @@ class MultiEdgeMockTest(unittest.IsolatedAsyncioTestCase):
                     break
                 await asyncio.sleep(.05)
             self.assertTrue(leader.connected)
-            leader.send("HEARTBEAT", {"device_status": "DEGRADED", "model_version": "B41_HEAD"})
+            leader.send("HEARTBEAT", {"agent_version": "1.2.0", "model_version": "1.0.0",
+                                      "device_type": "EDGE", "platform": "WINDOWS"})
+            leader.send("DEVICE_STATUS", {"device_status": "DEGRADED", "reported_at": 0})
             self.assertEqual((await frame("DEVICE_STATUS", device_id))["payload"]["device_status"], "DEGRADED")
-            identity = {"camera_id": str(uuid4()), "resident_id": str(uuid4()), "model_version": "B41_HEAD"}
+            identity = {"camera_id": str(uuid4()), "resident_id": str(uuid4()), "model_version": "1.0.0"}
             leader.send("RISK_UPDATE", {**identity, "risk": .2, "risk_level": "SAFE", "inferred_at": 42})
             self.assertEqual((await frame("RISK_UPDATE", device_id))["payload"]["camera_id"], identity["camera_id"])
             nodes.append((device_id, leader, outbox, commands, identity))

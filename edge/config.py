@@ -138,11 +138,7 @@ class Settings:
             for key in _IDENTITY_FIELDS:
                 self.values[key] = str(uuid4())
         for key in _IDENTITY_FIELDS:
-            value = self.values.get(key)
-            if key == "resident_id" and not value:
-                self.values[key] = None
-            else:
-                self.values[key] = str(UUID(str(value)))
+            self.values[key] = str(UUID(self.values[key]))
         self.source
         self.risk
         self.relay
@@ -197,6 +193,48 @@ class Settings:
             result = RiskConfig.read({**vars(self.risk), **risk})
             self._replace(risk=vars(result), sound_alert=sound_alert)
 
+    def set_appearance(self, *, dark=None, expanded=None):
+        with self._lock:
+            appearance = dict(self.values.get("appearance", {}))
+            if dark is not None:
+                appearance["dark"] = dark
+            if expanded is not None:
+                appearance["expanded"] = expanded
+            self._replace(appearance=appearance)
+
+    def display_name(self, operator):
+        return self.values.get("display_names", {}).get(operator, operator)
+
+    def rename_operator(self, operator, name):
+        name = name.strip()
+        if not name or len(name.encode("utf-16-le")) > 32:
+            raise ValueError("显示名称必填，最多 16 个 UTF-16 字符单位。")
+        with self._lock:
+            names = {**self.values.get("display_names", {}), operator: name}
+            self._replace(display_names=names)
+
+    @property
+    def room(self):
+        record = self.values.get("room", {})
+        if (record.get("camera_id"), record.get("resident_id")) != (
+                self.values["camera_id"], self.values["resident_id"]):
+            return {}
+        return record.copy()
+
+    def save_room(self, fields):
+        record = {}
+        for key, title, limit in (("name", "房间名称", 24), ("person", "住户姓名", 16),
+                                  ("caregiver", "责任护理员", 16), ("note", "备注", 80)):
+            value = fields.get(key, "").strip()
+            if not value and key in {"name", "person"}:
+                raise ValueError(f"请填写{title}。")
+            if len(value.encode("utf-16-le")) > limit * 2:
+                raise ValueError(f"{title}最多 {limit} 个 UTF-16 字符单位。")
+            record[key] = value
+        with self._lock:
+            record.update(camera_id=self.values["camera_id"], resident_id=self.values["resident_id"])
+            self._replace(room=record)
+
     @staticmethod
     def _validate_mqtt(values: dict):
         host = values["host"]
@@ -248,6 +286,8 @@ class Settings:
                 values = deepcopy(self.values)
             values.update({key: str(uuid4()) for key in _IDENTITY_FIELDS})
             values.pop("enrollment", None)
+            values.pop("display_names", None)
+            values.pop("room", None)
             values["source"] = {"type": "file", "value": ""}
             values["mqtt"]["client_id"] = ""
             for key in ("ca_file", "cert_file", "key_file"):

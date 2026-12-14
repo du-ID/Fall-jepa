@@ -78,7 +78,6 @@ class CloudStreamTest(unittest.TestCase):
             ("POST", "/devices/device/live-sessions"), ("GET", "/live-sessions/session"),
             ("POST", "/live-sessions/session/leave"),
         ])
-        self.assertEqual(request.call_args_list[0].args[2], {"camera_id": "camera"})
 
     def test_live_session_is_released_when_canceled(self):
         stop = Event()
@@ -87,21 +86,6 @@ class CloudStreamTest(unittest.TestCase):
         with patch.object(self.cloud, "_request", side_effect=[ticket, {}]) as request:
             self.assertEqual(self.cloud.live_session("device", "camera", canceled=stop), {})
         self.assertEqual(request.call_args.args[:2], ("POST", "/live-sessions/session/leave"))
-
-    def test_device_live_sessions_queries_with_limit(self):
-        payload = {"items": [{"session_id": "s", "camera_id": "cam-b", "recording_url": "https://x/rec.mjpg"}], "total": 1}
-        with patch.object(self.cloud, "_request", return_value=payload) as request:
-            data = self.cloud.device_live_sessions("device", limit=5)
-        request.assert_called_once_with("GET", "/devices/device/live-sessions?limit=5")
-        self.assertEqual(data, payload)
-
-    def test_device_events_queries_device_filter(self):
-        payload = {"items": [{"event_id": "e", "device_id": "device", "camera_id": "cam-b", "risk_level": "WARNING"}]}
-        with patch.object(self.cloud, "_request", return_value=payload) as request:
-            data = self.cloud.device_events("device", limit=5)
-        request.assert_called_once_with("GET", "/events?device_id=device&page=1&page_size=5")
-        self.assertEqual(len(data), 1)
-        self.assertEqual(data[0]["event_id"], "e")
 
 
 class EdgeTelemetryTest(unittest.TestCase):

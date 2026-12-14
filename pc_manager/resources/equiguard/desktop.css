@@ -1,0 +1,88 @@
+#fjn .cursor-interaction { cursor: pointer; }
+#fjn button:disabled { cursor: not-allowed; }
+#reference-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: min(360px, calc(100vw - 20px));
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #dce4ec;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #243242;
+  box-shadow: 0 4px 14px #172b4020;
+  font: 12px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#reference-tooltip[hidden] { display: none; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body { background: #edf2f6; display: grid; place-items: center; }
+body:has(#fjn[data-theme="dark"]) { background: #0c121a; }
+#fjn-frame { width: min(100vw, 177.77777778vh); }
+#fjn .p-table-wrap { overflow: auto; min-height: 0; flex: 1; }
+#fjn .p-table-wrap th { position: sticky; top: 0; z-index: 1; }
+#fjn .p-panel-head, #fjn .p-panel-foot { flex-shrink: 0; }
+#fjn .p-table .p-empty-row { text-align: center; padding: 24px; color: var(--d-muted); }
+#fjn .p-page-actions { white-space: nowrap; }
+#fjn .p-video-body { position: relative; overflow: hidden; }
+#fjn .p-video-body img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #091119; }
+#fjn .p-video-body:has(img:not([hidden])) > :not(img) { visibility: hidden; }
+#fjn .d-notification-panel { max-height: 440px; overflow: auto; }
+#fjn .d-notification-head { position: sticky; top: 0; background: var(--d-surface); }
+#fjn .d-notification { text-align: left; }
+#fjn .d-notification-title { font-size: 13px; }
+#fjn .d-modal { max-height: 505px; overflow-y: auto; }
+#fjn .d-modal-actions { flex-wrap: wrap; }
+#fjn .d-modal-note, #fjn .d-detail-value { overflow-wrap: anywhere; white-space: pre-line; }
+#fjn button:focus-visible, #fjn input:focus-visible, #fjn textarea:focus-visible { outline: 2px solid var(--d-mint); outline-offset: -2px; }
+#fjn .p-setting .n-text { max-width: 220px; }
+#fjn .d-priority:not(.high) { background: var(--d-surface); border-color: var(--d-border); }
+#fjn .d-priority:not(.high)::before { background: var(--d-amber); }
+#fjn .d-alerts.single { grid-template-rows: 1fr; }
+#fjn .d-alerts.single .d-priority { justify-content: space-evenly; }
+#fjn .d-empty { display: grid; place-content: center; gap: 9px; text-align: center; padding: 16px; min-height: 0; flex: 1; background: var(--d-surface); border: 1px solid var(--d-border); border-radius: 9px; color: var(--d-muted); font-size: 13px; }
+#fjn .d-empty .d-link { justify-content: center; }
+#fjn .d-rooms .d-empty { grid-area: 1 / 1 / 3 / 3; }
+#fjn .d-room-tools { white-space: nowrap; }
+#fjn .d-head-note { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#fjn .d-top-actions { flex: none; }
+#fjn .d-footer-left { flex: none; white-space: nowrap; }
+#fjn .d-footer .d-mono { flex: none; letter-spacing: 0; }
+#fjn .d-room { align-items: stretch; }
+#fjn .d-room-top, #fjn .d-room-middle, #fjn .d-offline-track, #fjn .d-risk-track { width: 100%; min-width: 0; }
+#fjn .d-room-id, #fjn .d-room-name { min-width: 0; }
+#fjn .d-events-title, #fjn .d-events-title span { flex: none; white-space: nowrap; }
+#fjn .p-table[aria-label="设备列表"] td { padding-block: 7px; }
+#fjn .p-table[aria-label="设备列表"] th { padding-block: 9px; }
+#fjn .d-rooms .d-room-id .n-text { display: block; white-space: nowrap; }
+#fjn .p-kv dd, #fjn .d-view-caption { min-width: 0; }
+#fjn .d-alert-person > .n-text { max-width: 100%; }
+#fjn .p-video-label > .n-text { flex: 1 1 0; }
+#fjn .p-video-label { flex: 1; min-width: 0; }
+#fjn .p-video-label strong { flex: 0 1 auto; }
+#fjn .d-room.warning .d-room-signal { color: var(--d-muted); }
+#fjn .d-events .d-event-items { align-items: center; }
+#fjn .d-footer-right { flex: none; }
+#fjn .d-environment.issue { color: var(--d-amber); }
+#fjn .d-environment.issue .d-dot { background: currentColor; }
+#fjn .d-nav-count:empty, #fjn .d-notify-count:empty { display: none; }
+#fjn .d-feedback { position: absolute; left: 50%; transform: translateX(-50%); bottom: 34px; max-width: 66%; z-index: 40; padding: 10px 16px; background: var(--d-surface); color: var(--d-text); border: 1px solid var(--d-border); box-shadow: 0 4px 16px #0002; border-radius: 7px; font-size: 13px; overflow-wrap:anywhere; }
+#fjn .d-feedback.error { color: var(--d-red); border-color: currentColor; }
+#fjn .d-alert-person h3, #fjn .d-secondary-title, #fjn .d-priority, #fjn .d-secondary-alert { min-width: 0; }
+#fjn .d-room.unknown, #fjn .d-room.error { background: var(--d-surface); border-color: var(--d-border); }
+#fjn .p-video-label strong { min-width: 0; max-width: 52%; }
+#fjn .p-table button { white-space: nowrap; }
+#fjn .a-menu-info div, #fjn .a-menu-info strong { min-width: 0; display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#fjn .p-video-footer { flex-shrink: 0; }
+#fjn .d-heading-action { margin-left: auto; }
+#fjn .d-notification small { line-height: 1.6; }
+#fjn .d-account-role { white-space: nowrap; }
+#fjn .p-room-switch { overflow: hidden; }
+#fjn .p-monitor-details { overflow: auto; }
+#fjn .p-person-actions { flex-shrink: 0; }
+#fjn .d-events > .d-empty { padding: 3px; border: 0; }
+#fjn .p-settings-lines { min-height: 0; overflow: auto; }
+#fjn .p-panel .p-panel-body { min-height: 0; overflow: auto; }
+#fjn .p-panel .p-model-fields { min-height: 0; overflow: auto; }
+#fjn button:disabled { opacity: .55; cursor: default; }

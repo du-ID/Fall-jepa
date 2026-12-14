@@ -92,7 +92,7 @@ class EventPage(QWidget):
         self.filters = {}
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
-        layout.addWidget(make_label(heading, "title"))
+        layout.setContentsMargins(0, 0, 0, 0)
         top = QHBoxLayout()
         self.find = QLineEdit()
         self.find.setPlaceholderText("搜索事件、摄像头 ID 或模型")
@@ -154,6 +154,10 @@ class EventPage(QWidget):
         self.detail = QPushButton("查看详情")
         self.detail.clicked.connect(self.open_current)
         bottom.addWidget(self.detail)
+        if notifications:
+            self.toggle_read = QPushButton("切换已读状态")
+            self.toggle_read.clicked.connect(self.toggle_selected)
+            bottom.addWidget(self.toggle_read)
         bottom.addStretch()
         self.size = QComboBox()
         self.size.setAccessibleName("每页条数")
@@ -237,6 +241,23 @@ class EventPage(QWidget):
 
     def selection(self):
         self.detail.setEnabled(bool(self.table.selectedItems()))
+        if self.notifications:
+            self.toggle_read.setEnabled(bool(self.table.selectedItems()))
+            index = self.table.currentRow()
+            if 0 <= index < len(self.records):
+                self.toggle_read.setText("标为未读" if self.records[index]["seen"] else "标为已读")
+
+    def toggle_selected(self):
+        index = self.table.currentRow()
+        if not self.table.selectedItems() or not 0 <= index < len(self.records):
+            return
+        record = self.records[index]
+        update = self.service.store.mark_unread if record["seen"] else self.service.store.mark_seen
+        try:
+            update(self.operator(), record["event_id"])
+            self.refresh()
+        except Exception:
+            self.banner.setText("无法保存已读状态，请检查数据目录。")
 
     def open_current(self):
         if self.table.selectedItems() and 0 <= self.table.currentRow() < len(self.records):
@@ -255,6 +276,11 @@ class EventPage(QWidget):
         layout = QVBoxLayout(dialog)
         layout.addWidget(self.make_label("严重风险事件", "title"))
         form = QFormLayout()
+        room = self.service.settings.room
+        if room and room["camera_id"] == entry["camera_id"] and room["resident_id"] == entry.get("resident_id"):
+            form.addRow("关联房间", self.make_label(room["name"], wrap=True))
+            form.addRow("住户姓名", self.make_label(room["person"], wrap=True))
+            form.addRow("责任护理员", self.make_label(room.get("caregiver") or "未设置", wrap=True))
         for title, value in (("发生时间", time_label(entry["created_at"])), ("风险评分", f'{entry["risk"]:.1%}'),
                              ("事件 ID", entry["event_id"]), ("摄像头 ID", entry["camera_id"]),
                              ("模型", entry["model_version"]), ("录像", CLIPS.get(entry["clip_status"], entry["clip_status"])),
@@ -310,7 +336,7 @@ class ReportPage(QWidget):
         self.service = service
         self.rows = []
         layout = QVBoxLayout(self)
-        layout.addWidget(make_label("事件报表", "title"))
+        layout.setContentsMargins(0, 0, 0, 0)
         self.start, self.end = date_range_controls(layout, 6)
         self.summary = make_label("", "muted", True)
         layout.addWidget(self.summary)

@@ -181,6 +181,10 @@ class EventStore:
             else:
                 db.execute("INSERT OR IGNORE INTO event_seen SELECT ?,event_id FROM events", (operator,))
 
+    def mark_unread(self, operator, event_id):
+        with self.connect() as db:
+            db.execute("DELETE FROM event_seen WHERE operator=? AND event_id=?", (operator, event_id))
+
     def unread(self, operator):
         with self.connect() as db:
             return db.execute("""

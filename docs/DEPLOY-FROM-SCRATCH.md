@@ -142,8 +142,8 @@ done
 
 | 产物 | 位置（clients 包内） | 用法 |
 |---|---|---|
-| PC 值班台 | `pc_manager/dist/1.3.0/Fall-JEPA-Manager.exe` | 双击运行；自签证书需先设环境变量 `FALLJEPA_PC_INSECURE_TLS=1` |
-| PC 安装包 | `pc_manager/dist/1.3.0/Fall-JEPA-Manager-Setup.exe` | 安装后从开始菜单启动 |
+| PC 值班台 | `pc_manager/dist/1.5.0/EquiGuard.exe` | 双击运行；自签证书需先设环境变量 `FALLJEPA_PC_INSECURE_TLS=1` |
+| PC 安装包 | `pc_manager/dist/1.5.0/EquiGuard-Setup.exe` | 安装后从开始菜单启动 |
 | Edge（旧包） | `edge/dist/Fall-JEPA-Edge/Fall-JEPA-Edge.exe` | ⚠️ 该 dist 未随源码重打包，telemetry 字段仍是旧的 `cpu/memory/gpu`，会被云端 422 拒绝 → **Edge 请用 7.3 源码方式** |
 | Android | `apk` 包内 `app-debug.apk` | `adb install -r app-debug.apk` |
 

@@ -62,7 +62,7 @@ Fall-JEPA/
 | 网络/数据 | `pc_manager/client.py`（CloudClient REST/WebSocket）、`service_api.py`、`edge_relay.py`（本机中继 MJPEG 服务） |
 | 模拟/演示 | `pc_manager/mock_cloud.py`、`mock_data.py`、`mock_mqtt.py` |
 | 自测/测试 | `self_test.py`；`pc_manager/tests/` |
-| 打包 | `build.ps1`（PyInstaller，产物 `dist/<ver>/Fall-JEPA-Manager.exe`）、`build-installer.ps1`（Inno Setup，`Fall-JEPA-Manager-Setup.exe`） |
+| 打包 | `build.ps1`（PyInstaller，产物 `dist/<ver>/EquiGuard.exe`）、`build-installer.ps1`（Inno Setup，`EquiGuard-Setup.exe`；1.5.0 起品牌改为「守衡·EquiGuard」） |
 
 ## 4. 移动端 mobile/（Android · Kotlin + Compose）
 

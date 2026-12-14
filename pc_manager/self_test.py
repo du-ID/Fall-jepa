@@ -10,8 +10,9 @@ from tempfile import TemporaryDirectory, gettempdir
 from time import monotonic, sleep
 from urllib.request import Request, urlopen
 
-from PySide6.QtCore import QEventLoop, QTimer, QUrl
+from PySide6.QtCore import QEventLoop, QTimer, QUrl, Qt
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
+from PySide6.QtWidgets import QApplication
 
 from pc_manager import __version__
 from pc_manager.client import ApiError, CloudClient, ConnectionConfig, PcController
@@ -36,7 +37,7 @@ def wait_until(condition, timeout=9):
 
 def run_self_test(path=None):
     report = {
-        "component": "PC Manager",
+        "component": "守衡 · EquiGuard",
         "component_version": __version__,
         "protocol_version": "1.0",
         "api_version": "v1",
@@ -97,6 +98,78 @@ def run_self_test(path=None):
             count = len(controller.snapshot()["alarms"])
             mock.set_scenario("new_alarm")
             return {"alarm_delivery_wait_ms": wait_until(lambda: len(controller.snapshot()["alarms"]) > count)}
+
+        def workspace():
+            from pc_manager.ui.window import Window
+            from pc_manager.ui.workspace_store import WorkspaceStore
+
+            with TemporaryDirectory() as folder:
+                window = Window(initial_config=config)
+                window.pages.workspaces.store = WorkspaceStore(Path(folder))
+                window.controller, window.mock = controller, mock
+                window.mode, window.mode_name = "local", "演示模式"
+                window.enable_equiguard()
+                window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+                window.show()
+                window.render()
+                try:
+                    deadline = monotonic() + 15
+                    result = []
+                    query = """(() => {
+                        const rooms = document.querySelectorAll('.d-room').length;
+                        const pages = document.querySelectorAll('.d-nav-item').length;
+                        const cards = document.querySelectorAll('.d-metric').length;
+                        return rooms ? JSON.stringify([rooms, pages, cards, document.title]) : "";
+                    })()"""
+                    while monotonic() < deadline:
+                        QApplication.processEvents()
+                        if window.desktop.connected and not result:
+                            result.append(None)
+                            window.desktop.page.runJavaScript(query, lambda value: result.append(value))
+                        if len(result) > 1:
+                            if result[-1]:
+                                break
+                            result.clear()
+                        sleep(.04)
+                    require(window.desktop.connected, "界面进程未连接到 Qt 数据通道")
+                    require(result and result[-1] and json.loads(result[-1]) == [4, 10, 5, "守衡 · EquiGuard"],
+                            "主界面未成功显示四个演示房间、十个导航项和五项指标")
+                    # Use the same controls as an operator. All changes below stay in
+                    # this temporary window, including the unsaved form draft.
+                    interactions = """(() => {
+                        const find = selector => document.querySelector(selector);
+                        find('.d-metric[data-index="3"]').click();
+                        const filter = find('.p-tab[aria-pressed="true"]')?.dataset.filter;
+                        if (filter !== 'high' || find('[data-action="today"]')?.getAttribute('aria-pressed') !== 'true') return 'metric';
+                        find('.w-sort[data-id="name"]').click();
+                        find('.w-sort[data-id="created_at"]').click();
+                        if (find('.w-sort[data-rank="1"]')?.dataset.id !== 'name') return 'sorting';
+                        find('.d-nav-item[data-view="residents"]').click();
+                        find('[data-action="edit-room"]').click();
+                        const field = find('#fjn-field-name');
+                        const original = field.value;
+                        field.value = '临时检查';
+                        field.dispatchEvent(new Event('input', {bubbles:true}));
+                        if (!find('.w-dirty.dirty') || find('.w-remaining').textContent !== '4/24') return 'counter';
+                        find('[data-action="restore-field"][data-id="name"]').click();
+                        if (field.value !== original || find('.w-dirty.dirty')) return 'restore';
+                        find('[data-action="cancel-edit"]').click();
+                        return 'OK';
+                    })()"""
+                    checked = []
+                    window.desktop.page.runJavaScript(interactions, checked.append)
+                    deadline = monotonic() + 5
+                    while not checked and monotonic() < deadline:
+                        QApplication.processEvents()
+                        sleep(.02)
+                    require(checked and checked[0] == "OK", f"组件交互验证失败（{checked or '超时'}）")
+                    return {"rooms": 4, "navigation": 10, "metrics": 5, "widgets": "PASS"}
+                finally:
+                    window.controller = window.mock = None
+                    window.desktop.page.setWebChannel(None)
+                    window.close()
+                    window.deleteLater()
+                    QApplication.processEvents()
 
         def alarm_state():
             alarm = next(a for a in controller.snapshot()["alarms"] if a["status"] == "NEW")
@@ -225,6 +298,7 @@ def run_self_test(path=None):
             return {"reconnect_wait_ms": wait_until(lambda: controller.snapshot()["diagnostics"]["websocket"] == "ONLINE")}
 
         if check("REST / JWT 与总览快照", snapshot):
+            check("守衡桌面渲染与数据通道", workspace)
             check("WebSocket 与告警推送", websocket)
             check("告警分派 / 确认 / 赶往 / 关闭", alarm_state)
             check("事件详情 / 人工反馈", event_feedback)

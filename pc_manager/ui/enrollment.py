@@ -3,8 +3,9 @@
 from time import time_ns
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
+from .clipboard import CopyButton
 from .dialogs import form_dialog
 from .widgets import ADMINS, ROLE, DataTable, TableCell, button, combo, label, local_time
 
@@ -223,14 +224,21 @@ class EnrollmentPage(QWidget):
         note = label("", "success")
         layout.addWidget(note)
 
-        def copy():
-            QApplication.clipboard().setText(field.text())
-            note.setText("已复制到剪贴板。")
-
         actions = QHBoxLayout()
         actions.addStretch()
         actions.addWidget(button("关闭", dialog.accept))
-        actions.addWidget(button("复制接入码", copy, primary=True))
+        copy = CopyButton("复制接入码", field.text)
+        copy.setProperty("primary", True)
+
+        def copied(successful):
+            note.setText("已复制到剪贴板。" if successful else "复制失败，请重新复制。")
+            note.setProperty("kind", "success" if successful else "error")
+            note.style().unpolish(note)
+            note.style().polish(note)
+
+        copy.copied.connect(lambda: copied(True))
+        copy.failed.connect(lambda: copied(False))
+        actions.addWidget(copy)
         layout.addLayout(actions)
         field.setFocus()
         field.selectAll()

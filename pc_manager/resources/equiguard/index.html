@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src data:; script-src 'self' qrc:; base-uri 'none'; form-action 'none'">
+<title>守衡 · EquiGuard</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="widgets.css">
+</head>
+<body>
+<div id="fjn-frame">
+<div id="fjn" class="d-collapsed" data-theme="light" aria-label="守衡 · EquiGuard">
+  <aside class="d-side" id="fjn-sidebar">
+    <div class="d-brand"><span class="d-logo" aria-label="守衡 · EquiGuard" data-tooltip="守衡 · EquiGuard" data-tooltip-placement="right"><i class="d-icon" data-lucide="shield-check" aria-hidden="true"></i></span><div class="d-brand-copy"><div class="d-brand-name">守衡 · EquiGuard</div><div class="d-brand-sub">跌倒预警值班台</div></div><button class="d-icon-button d-mobile-menu cursor-interaction" data-action="menu" aria-label="展开导航" aria-expanded="false"><i class="d-icon" data-lucide="menu" aria-hidden="true"></i></button></div>
+    <nav class="d-nav" aria-label="主导航">
+      <div class="d-group">工作台</div>
+      <button class="d-nav-item cursor-interaction" data-view="overview" aria-label="值班总览" aria-current="page"><i class="d-icon" data-lucide="layout-dashboard" aria-hidden="true"></i><span class="d-nav-label">值班总览</span></button>
+      <button class="d-nav-item cursor-interaction" data-view="monitor" aria-label="实时监控"><i class="d-icon" data-lucide="scan-line" aria-hidden="true"></i><span class="d-nav-label">实时监控</span></button>
+      <button class="d-nav-item cursor-interaction" data-view="multi" aria-label="多画面"><i class="d-icon" data-lucide="panels-top-left" aria-hidden="true"></i><span class="d-nav-label">多画面</span></button>
+      <button class="d-nav-item cursor-interaction" data-view="alerts" aria-label="告警中心"><i class="d-icon" data-lucide="bell-ring" aria-hidden="true"></i><span class="d-nav-label">告警中心</span><span class="d-nav-count"></span></button>
+      <button class="d-nav-item cursor-interaction" data-view="history" aria-label="事件历史"><i class="d-icon" data-lucide="history" aria-hidden="true"></i><span class="d-nav-label">事件历史</span></button>
+      <div class="d-group management">系统管理</div>
+      <button class="d-nav-item cursor-interaction" data-view="devices" aria-label="设备管理"><i class="d-icon" data-lucide="webcam" aria-hidden="true"></i><span class="d-nav-label">设备管理</span></button>
+      <button class="d-nav-item cursor-interaction" data-view="residents" aria-label="人员与住户"><i class="d-icon" data-lucide="users" aria-hidden="true"></i><span class="d-nav-label">人员与住户</span></button>
+      <button class="d-nav-item cursor-interaction" data-view="models" aria-label="AI 模型管理"><i class="d-icon" data-lucide="cpu" aria-hidden="true"></i><span class="d-nav-label">AI 模型管理</span></button>
+      <button class="d-nav-item cursor-interaction" data-view="stats" aria-label="处置统计"><i class="d-icon" data-lucide="chart-no-axes-column" aria-hidden="true"></i><span class="d-nav-label">处置统计</span></button>
+      <button class="d-nav-item cursor-interaction" data-view="settings" aria-label="设置与诊断"><i class="d-icon" data-lucide="sliders-horizontal" aria-hidden="true"></i><span class="d-nav-label">设置与诊断</span></button>
+    </nav>
+    <div class="d-side-bottom"><button class="a-theme-toggle cursor-interaction" data-action="theme" aria-label="深色模式" aria-pressed="false" data-tooltip="切换到深色模式" data-tooltip-placement="right"><i class="d-icon" data-lucide="moon" aria-hidden="true"></i><span class="a-theme-label">深色模式</span><span class="a-switch" aria-hidden="true"></span></button><button class="d-account cursor-interaction" data-action="account" aria-label="账户菜单：当前账户" aria-expanded="false" aria-controls="fjn-account-menu" data-tooltip="账户与退出" data-tooltip-placement="right"><span class="d-avatar">管</span><span class="d-account-copy"><span class="d-account-name">当前账户</span><span class="d-account-role"></span></span><i class="d-icon a-account-chevron" data-lucide="chevrons-up-down" aria-hidden="true"></i></button></div>
+  </aside>
+  <main class="d-main">
+    <header class="d-topbar"><div class="d-page-heading"><button class="d-icon-button d-desktop-toggle cursor-interaction" data-action="sidebar" aria-label="展开侧边栏" aria-expanded="false" aria-controls="fjn-sidebar" data-tooltip="展开侧边栏"><i class="d-icon" data-lucide="panel-left-open" aria-hidden="true"></i></button><h1 id="fjn-title">值班总览</h1><span class="d-head-note" id="fjn-head-note"></span></div><div class="d-top-actions"><span class="d-environment"><span class="d-dot"></span>正在同步</span><button class="d-icon-button cursor-interaction" data-action="connection" aria-label="连接信息"><i class="d-icon" data-lucide="plug" aria-hidden="true"></i></button><button class="d-icon-button cursor-interaction" data-action="notifications" aria-label="值班通知" aria-expanded="false"><i class="d-icon" data-lucide="bell" aria-hidden="true"></i><span class="d-notify-count" id="fjn-unread"></span></button></div><section class="d-notification-panel" id="fjn-notifications" aria-label="值班通知" hidden></section></header>
+    <div class="d-content" id="fjn-content" role="region" aria-labelledby="fjn-title"></div>
+    <footer class="d-footer"><span class="d-footer-left"><i class="d-icon" data-lucide="refresh-cw" aria-hidden="true"></i>快照同步<span class="d-mono">—</span></span><span class="d-footer-right"><span class="d-footer-version">守衡 · EquiGuard</span><button class="cursor-interaction" data-action="reset">重置演示</button></span></footer>
+  </main>
+  <section class="a-account-menu" id="fjn-account-menu" aria-label="账户菜单" hidden><div class="a-menu-info"><span class="d-avatar">管</span><div><strong>当前账户</strong><small></small></div></div><div class="a-menu-meta"><span>当前账户</span><span class="d-demo">—</span></div><button class="a-edit-account cursor-interaction" data-action="edit-account"><i class="d-icon" data-lucide="user-round-pen" aria-hidden="true"></i><span>编辑账户</span></button><button class="a-logout cursor-interaction" data-action="logout"><i class="d-icon" data-lucide="log-out" aria-hidden="true"></i><span>退出登录</span></button></section>
+  <section class="d-modal-layer" id="fjn-modal-layer" hidden><div class="d-modal" role="dialog" aria-modal="true" aria-labelledby="fjn-modal-title" id="fjn-modal"></div></section>
+  <div class="d-sr" id="fjn-live" role="status" aria-live="polite"></div>
+</div>
+</div>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="lucide-1.17.0.js"></script>
+<script src="standalone-runtime.js"></script>
+<script src="push-dom.js"></script>
+<script src="widgets.js"></script>
+<script src="desktop.js"></script>
+</body>
+</html>

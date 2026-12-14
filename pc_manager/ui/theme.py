@@ -1,4 +1,9 @@
-"""Visual tokens and Qt stylesheet for the operator console."""
+"""EquiGuard reference palette and native Qt appearance."""
+
+import re
+
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QColor, QPalette
 
 BG = "#101922"
 PANEL = "#182632"
@@ -92,3 +97,113 @@ QProgressBar {{ border: none; border-radius: 2px; background: #2C3A4B; max-heigh
 QProgressBar::chunk {{ border-radius: 2px; background: {ACCENT}; }}
 QToolTip {{ color: {TEXT}; background: {INSET}; border: 1px solid {BORDER}; }}
 """
+
+
+PALETTES = {
+    "light": {
+        "BG": "#F3F6F9", "SIDEBAR": "#FBFCFE", "PANEL": "#FFFFFF",
+        "INSET": "#F3F6F9", "HOVER": "#F5FAF9", "BORDER": "#DCE4EC",
+        "FAINT": "#E8EEF3", "TEXT": "#243242", "MUTED": "#5F7183", "QUIET": "#687C8F",
+        "ACCENT": "#147F70", "ACCENT_BG": "#E5F3EE", "GREEN": "#147F70",
+        "AMBER": "#94630E", "RED": "#B74759", "BLUE": "#3F7198",
+        "SELECTED": "#E5F3EE", "DISABLED": "#A0ADB9", "ON_ACCENT": "#FFFFFF",
+    },
+    "dark": {
+        "BG": "#101720", "SIDEBAR": "#0C121A", "PANEL": "#17212D",
+        "INSET": "#111B26", "HOVER": "#1D2A38", "BORDER": "#2B3948",
+        "FAINT": "#23303E", "TEXT": "#EDF3F8", "MUTED": "#A9BACB", "QUIET": "#8DA1B5",
+        "ACCENT": "#8BDBC3", "ACCENT_BG": "#193A35", "GREEN": "#8BDBC3",
+        "AMBER": "#E4C084", "RED": "#EDA0AA", "BLUE": "#8AB9DC",
+        "SELECTED": "#193A35", "DISABLED": "#607487", "ON_ACCENT": "#10241D",
+    },
+}
+_BASE_STYLE = STYLE
+_BASE_TOKENS = {
+    key: globals()[key]
+    for key in ("BG", "PANEL", "INSET", "BORDER", "TEXT", "MUTED", "ACCENT", "GREEN", "AMBER", "RED")
+}
+_CURRENT = "light"
+
+
+class _ThemeState(QObject):
+    changed = Signal(str)
+
+
+theme_state = _ThemeState()
+
+
+def current_theme():
+    return _CURRENT
+
+
+def style_sheet(mode="light"):
+    """Recolor the existing desktop widgets with the reference semantic tokens."""
+    colors = PALETTES[mode]
+    mapping = {_BASE_TOKENS[key].upper(): colors[key] for key in _BASE_TOKENS}
+    mapping.update({
+        "#12202A": colors["SIDEBAR"], "#253944": colors["PANEL"],
+        "#304955": colors["HOVER"], "#395762": colors["SELECTED"],
+        "#38525E": colors["BORDER"], "#202B38": colors["INSET"],
+        "#2B3949": colors["BORDER"], "#8190A3": colors["DISABLED"],
+        "#493B28": colors["ACCENT_BG"], "#937543": colors["AMBER"],
+        "#102231": colors["ON_ACCENT"], "#ACEEE6": colors["ACCENT"],
+        "#67C9BD": colors["GREEN"], "#264653": colors["BORDER"],
+        "#A1B4BB": colors["MUTED"], "#375867": colors["BORDER"],
+        "#253943": colors["HOVER"], "#203D43": colors["ACCENT_BG"],
+        "#3C676D": colors["ACCENT_BG"], "#EEF9FF": colors["ACCENT"],
+        "#4A606D": colors["BORDER"], "#2B5661": colors["SELECTED"],
+        "#FFF0EB": colors["RED"], "#275679": colors["SELECTED"],
+        "#26465B": colors["SELECTED"], "#233843": colors["INSET"],
+        "#D5E5E8": colors["MUTED"], "#324F5A": colors["HOVER"],
+        "#41536A": colors["BORDER"], "#2C3A4B": colors["BORDER"],
+    })
+    result = re.sub(r"#[a-fA-F0-9]{6}", lambda match: mapping.get(match[0].upper(), match[0]), _BASE_STYLE)
+    result = result.replace("font-family: 'Microsoft YaHei UI'", "font-family: 'Segoe UI', 'Microsoft YaHei UI'")
+    result += """
+QLineEdit, QComboBox, QPlainTextEdit, QDateEdit { selection-color: %(TEXT)s; }
+QLabel[riskLevel="SAFE"] { color: %(GREEN)s; }
+QLabel[riskLevel="WARNING"] { color: %(AMBER)s; }
+QLabel[riskLevel="CRITICAL"] { color: %(RED)s; }
+QLabel[riskLevel="OFFLINE"], QLabel[riskLevel="UNKNOWN"] { color: %(MUTED)s; }
+QLineEdit:disabled, QComboBox:disabled, QPlainTextEdit:disabled { color: %(DISABLED)s; background: %(INSET)s; }
+QComboBox[invalid="true"] { border-color: %(RED)s; }
+QComboBox QAbstractItemView { background: %(PANEL)s; color: %(TEXT)s; border: 1px solid %(BORDER)s; selection-color: %(TEXT)s; }
+QComboBox QAbstractItemView::item { min-height: 26px; padding: 5px 8px; }
+QMenu { color: %(TEXT)s; background: %(PANEL)s; border: 1px solid %(BORDER)s; padding: 5px; }
+QMenu::item { padding: 7px 16px; border-radius: 4px; }
+QMenu::item:selected { background: %(SELECTED)s; }
+QCheckBox, QRadioButton { color: %(TEXT)s; spacing: 7px; }
+QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid %(MUTED)s; border-radius: 3px; background: %(PANEL)s; }
+QCheckBox::indicator:checked { background: %(ACCENT)s; border-color: %(ACCENT)s; }
+QMessageBox { background: %(BG)s; }
+""" % colors
+    return result
+
+
+def apply_theme(target, mode):
+    """Apply the reference appearance to an app or native top-level widget."""
+    global _CURRENT
+    if mode not in PALETTES:
+        raise ValueError("Unknown appearance")
+    previous = _CURRENT
+    _CURRENT = mode
+    colors = PALETTES[mode]
+    globals().update(colors)
+    palette = target.palette()
+    for role, key in (
+        (QPalette.ColorRole.Window, "BG"), (QPalette.ColorRole.WindowText, "TEXT"),
+        (QPalette.ColorRole.Base, "PANEL"), (QPalette.ColorRole.AlternateBase, "INSET"),
+        (QPalette.ColorRole.Text, "TEXT"), (QPalette.ColorRole.Button, "PANEL"),
+        (QPalette.ColorRole.ButtonText, "TEXT"), (QPalette.ColorRole.Highlight, "SELECTED"),
+        (QPalette.ColorRole.HighlightedText, "TEXT"), (QPalette.ColorRole.PlaceholderText, "QUIET"),
+        (QPalette.ColorRole.ToolTipBase, "PANEL"), (QPalette.ColorRole.ToolTipText, "TEXT"),
+    ):
+        palette.setColor(role, QColor(colors[key]))
+    target.setPalette(palette)
+    target.setStyleSheet(style_sheet(mode))
+    if previous != mode:
+        theme_state.changed.emit(mode)
+
+
+globals().update(PALETTES[_CURRENT])
+STYLE = style_sheet("light")

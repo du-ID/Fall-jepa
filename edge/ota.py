@@ -15,7 +15,8 @@ import requests
 from . import VERSION
 from .config import write_json
 
-FILES = {"F42_clip.onnx", "F42_head.onnx"}
+REQUIRED_FILES = {"F42_clip.onnx", "person_ssdlite320.pth"}
+FILES = REQUIRED_FILES | {"F42_head.onnx"}
 MAX_BYTES = 512 * 1024 * 1024
 
 
@@ -31,22 +32,34 @@ class ModelUpdates:
         self.pointer = root / "current.json"
         self.base = (base_dir, base_version)
 
+    @staticmethod
+    def valid_directory(directory):
+        directory = Path(directory)
+        detector = directory / "person_ssdlite320.pth"
+        adjacent = directory.parent / "weights" / "person_ssdlite320.pth"
+        return (directory / "F42_clip.onnx").is_file() and (detector.is_file() or adjacent.is_file())
+
     def current(self):
         try:
             record = json.loads(self.pointer.read_text(encoding="utf-8"))
             version = record["model_version"]
             version_tuple(version)
             directory = self.root / version
-            if all((directory / name).is_file() for name in FILES):
+            if self.valid_directory(directory):
                 return directory, version
         except (OSError, ValueError, KeyError, TypeError):
             pass
+        if not self.valid_directory(self.base[0]):
+            raise FileNotFoundError("F42 模型目录缺少 F42_clip.onnx 或 person_ssdlite320.pth")
         return self.base
 
     def rollback(self, directory, version):
+        if not self.valid_directory(directory):
+            raise ValueError("只能回退到完整的 F42 模型目录")
         if (directory, version) == self.base:
             self.pointer.unlink(missing_ok=True)
         else:
+            version_tuple(version)
             write_json(self.pointer, {"model_version": version})
 
     def install(self, payload, check):
@@ -63,23 +76,19 @@ class ModelUpdates:
         size = payload.get("size_bytes")
         if size is not None and (type(size) is not int or not 0 < size <= MAX_BYTES):
             raise ValueError("模型包大小超出限制")
-        url = urlsplit(payload["artifact_url"])
-        loopback = url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"}
-        if not (url.scheme == "https" or loopback) or not url.hostname or url.username or url.password:
-            raise ValueError("模型下载需使用 HTTPS（仅回环联调允许 http）")
-        ca_file = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("SSL_CERT_FILE")
-        verify = ca_file or True
+        url = urlsplit(payload["url"])
+        if url.scheme != "https" or not url.hostname or url.username or url.password:
+            raise ValueError("模型下载需使用 HTTPS")
         self.root.mkdir(parents=True, exist_ok=True)
         destination = self.root / version
-        with TemporaryDirectory(dir=self.root, prefix="staging-", ignore_cleanup_errors=True) as staging:
+        with TemporaryDirectory(dir=self.root, prefix="staging-") as staging:
             staging = Path(staging)
             archive = staging / "model.zip"
             extracted = staging / "model"
             extracted.mkdir()
             digest, downloaded = hashlib.sha256(), 0
             try:
-                with requests.get(payload["artifact_url"], stream=True, timeout=(5, 120),
-                                  allow_redirects=False, verify=verify) as response:
+                with requests.get(payload["url"], stream=True, timeout=(5, 30), allow_redirects=False) as response:
                     if response.status_code != 200:
                         raise RuntimeError(f"模型下载失败（HTTP {response.status_code}）")
                     with archive.open("wb") as output:
@@ -95,8 +104,9 @@ class ModelUpdates:
                 raise ValueError("模型包 SHA256 或大小校验失败")
             with ZipFile(archive) as bundle:
                 members = bundle.infolist()
-                if len(members) != 2 or {item.filename for item in members} != FILES:
-                    raise ValueError("模型包应仅含两个根目录 ONNX 文件")
+                names = {item.filename for item in members}
+                if (len(members) != len(names) or not REQUIRED_FILES <= names or not names <= FILES):
+                    raise ValueError("模型包根目录须含 F42_clip.onnx、person_ssdlite320.pth，可选 F42_head.onnx")
                 if any(item.file_size <= 0 for item in members) or sum(item.file_size for item in members) > MAX_BYTES:
                     raise ValueError("解包模型过大或为空")
                 for item in members:

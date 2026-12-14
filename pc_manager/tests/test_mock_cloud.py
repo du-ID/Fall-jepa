@@ -25,7 +25,8 @@ ENROLLMENTS = f"{API}/enrollments"
 
 
 def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    import yaml
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 def pointer(*segments):

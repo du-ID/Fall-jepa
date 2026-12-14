@@ -1,6 +1,6 @@
 param(
     [string]$CompilerPath,
-    [string]$ReleaseDir = 'dist/1.3.0'
+    [string]$ReleaseDir = 'dist/1.5.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,7 +24,7 @@ if (-not $CompilerPath -or -not (Test-Path -LiteralPath $CompilerPath -PathType 
     throw 'Inno Setup compiler was not found. Specify -CompilerPath with the path to ISCC.exe.'
 }
 $distribution = Join-Path $PSScriptRoot $ReleaseDir
-if (-not (Test-Path -LiteralPath (Join-Path $distribution 'Fall-JEPA-Manager.exe') -PathType Leaf)) {
+if (-not (Test-Path -LiteralPath (Join-Path $distribution 'EquiGuard.exe') -PathType Leaf)) {
     throw "Build the standalone executable under $distribution before compiling the installer."
 }
 

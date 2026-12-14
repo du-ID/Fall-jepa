@@ -13,7 +13,7 @@ DEFAULT_RELAY_PORT = 8766
 
 
 def main():
-    parser = ArgumentParser(description="Fall-JEPA Manager")
+    parser = ArgumentParser(description="守衡 · EquiGuard")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cloud", action="store_true", help="select external Cloud in the startup login")
     mode.add_argument("--demo", action="store_true", help="start in the local demonstration mode")
@@ -70,9 +70,9 @@ def main():
 def run_desktop(args, relay, relay_error):
     import PySide6
     from PySide6.QtGui import QIcon
+    # Chromium's Qt integration must be initialized before creating QApplication.
+    from PySide6 import QtWebEngineWidgets
     from PySide6.QtWidgets import QApplication
-
-    from pc_manager.ui.theme import STYLE
 
     # Qt loads its multimedia backend after QApplication starts. Keep the native
     # library directories registered through shutdown, including PyInstaller's root.
@@ -81,11 +81,12 @@ def run_desktop(args, relay, relay_error):
     if sys.platform == "win32" and getattr(sys, "frozen", False):
         dll_directories.append(os.add_dll_directory(sys._MEIPASS))
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("Fall-JEPA Manager")
+    app.setApplicationName("守衡 · EquiGuard")
     app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
-    app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent / "resources" / "manager.ico")))
+    from pc_manager.ui.theme import apply_theme
+    apply_theme(app, "light")
+    app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent / "resources" / "equiguard.ico")))
     try:
         if args.self_test:
             from pc_manager.self_test import run_self_test
@@ -95,6 +96,7 @@ def run_desktop(args, relay, relay_error):
 
         app.setQuitOnLastWindowClosed(False)
         window = Window(initial_config=args.initial_config, relay=relay, relay_error=relay_error)
+        window.enable_equiguard()
         window.shutdown_finished.connect(app.quit)
         window.start(prefer_cloud=args.cloud, prefer_demo=args.demo)
         return app.exec()

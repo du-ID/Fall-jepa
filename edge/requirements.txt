@@ -1,12 +1,12 @@
 numpy==2.2.6
+Pillow>=10.1,<13
 opencv-python-headless>=4.10,<6
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.7.1+cpu
+torchvision==0.22.1+cpu
 onnxruntime==1.23.2
 PySide6==6.8.3
 paho-mqtt==2.1.0
 jsonschema==4.23.0
 requests>=2.32,<3
 psutil>=7,<8
-# F42 人体检测（ssdlite）依赖；须用 PyTorch 官方 CPU wheel（华为云镜像会给出伪高版本）
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.7.0
-torchvision==0.22.0

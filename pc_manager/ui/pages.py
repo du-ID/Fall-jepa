@@ -2,16 +2,17 @@
 
 from datetime import datetime
 
-from PySide6.QtCore import QDateTime, QSignalBlocker, Qt
-from PySide6.QtGui import QPainter, QPixmap
-from PySide6.QtCharts import QChart, QChartView, QDateTimeAxis, QLineSeries, QValueAxis
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from . import theme
 from .analytics import Analytics
+from .clipboard import CopyButton
 from .enrollment import EnrollmentPage
+from .equi_data import owner_name
 from .media import SnapshotFeed, SnapshotSurface, VideoPanel
 from .workspace import Workspaces
 from .widgets import (
@@ -35,12 +36,7 @@ def active(record):
 
 def task_status(record):
     value = record.get("status") or record.get("result")
-    return {"PENDING": "已受理", "SUCCESS": "成功", "SUCCEEDED": "成功", "FAILED": "失败",
-            "TIMEOUT": "超时", "ROLLED_BACK": "已回滚"}.get(value, value)
-
-
-SESSION_STATUS = {"REQUESTED": "已申请", "CONNECTING": "连接中", "ACTIVE": "观看中",
-                  "ENDED": "已结束", "FAILED": "失败", "TIMEOUT": "超时"}
+    return {"PENDING": "已受理", "SUCCEEDED": "成功", "FAILED": "失败"}.get(value, value)
 
 
 class Pages:
@@ -52,19 +48,6 @@ class Pages:
         self.filters = {}
         self.filter_reset = {}
         self.selected_alarm = None
-        self.audit_rows = []
-        self.audit_total = 0
-        self.app_release_rows = []
-        self.app_release_total = 0
-        self.device_sessions = []
-        self.device_session_device = None
-        self.family_rows = []
-        self.family_total = 0
-        self.family_requested = False
-        self.coverage_rows = []
-        self.coverage_total = 0
-        self.command_rows = []
-        self.push_requested = False
         self.dashboard_signature = None
         self.table_signatures = {}
         self.rooms_signatures = {}
@@ -99,13 +82,6 @@ class Pages:
         self.enrollment = EnrollmentPage(self.window)
         enrollment_layout.addWidget(self.enrollment, 1)
         self.make_models()
-        self.make_alarm_rules()
-        self.make_audit()
-        self.make_app_releases()
-        self.make_device_trends()
-        self.make_install_coverage()
-        self.make_device_commands()
-        self.make_push_center()
         self.make_analytics()
         self.workspaces.make_reports(self.add("reports", "报告中心", "查看并导出当前账号在本机归档的处置汇总。"))
         self.workspaces.make_board(self.add("board", "处置看板", "按阶段查看当前告警，打开条目后按权限继续处理。"))
@@ -318,9 +294,6 @@ class Pages:
         name = {
             "history": "事件", "devices": "设备", "commands": "命令回执", "residents": "监护对象",
             "users": "成员", "models": "模型版本", "deployments": "部署任务", "analytics": "房间统计",
-            "alarm_rules": "告警规则", "audit": "审计日志", "app_releases": "App 版本",
-            "family_accounts": "家属账户", "install_versions": "版本分布", "device_commands": "设备命令",
-            "device_sessions": "预览会话",
         }[key]
         table = self.make_table(key, headers, name)
         if callback:
@@ -340,30 +313,11 @@ class Pages:
         self.device_edit = button("调整设备配置", self.window.device_config, primary=True)
         bar.addWidget(self.device_edit)
         layout.addLayout(bar)
-        channel_row = QHBoxLayout()
-        channel_row.addWidget(label("监控通道", "muted"))
-        self.device_channel = combo([])
-        self.device_channel.setAccessibleName("设备监控通道")
-        self.device_channel.currentIndexChanged.connect(self.update_device_channel_action)
-        channel_row.addWidget(self.device_channel, 1)
-        self.device_channel_open = button("查看视频", self.open_device_channel)
-        self.device_channel_open.setEnabled(False)
-        channel_row.addWidget(self.device_channel_open)
-        layout.addLayout(channel_row)
         table = self.add_table(
             layout, "devices", ["设备名称", "状态", "通道", "模型版本", "最后心跳"],
             self.window.device_details, 3,
         )
         table.itemSelectionChanged.connect(self.update_device_action)
-        live_bar = QHBoxLayout()
-        live_bar.addWidget(label("最近事件录像", "section"))
-        live_bar.addStretch()
-        live_bar.addWidget(button("刷新最近事件录像", self.window.load_device_events))
-        layout.addLayout(live_bar)
-        sessions = self.add_table(
-            layout, "device_sessions", ["通道", "风险", "时间", "回放"], stretch=1,
-        )
-        sessions.itemActivated.connect(self.open_device_event)
         layout.addWidget(label("近期命令回执", "section"))
         self.add_table(layout, "commands", ["设备", "命令", "状态", "任务编号"], stretch=2)
 
@@ -374,72 +328,6 @@ class Pages:
             selected = device.get("device_status") != "OFFLINE"
         self.device_edit.setEnabled(selected)
         self.device_ping.setEnabled(selected)
-        self.render_device_channels(device)
-
-    def render_device_channels(self, device):
-        cameras = (device or {}).get("cameras") or []
-        previous = self.device_channel.currentData()
-        with QSignalBlocker(self.device_channel):
-            self.device_channel.clear()
-            for camera in cameras:
-                name = camera.get("room_name") or camera.get("name") or camera.get("camera_id")
-                self.device_channel.addItem(name, camera.get("camera_id"))
-            index = next(
-                (i for i in range(self.device_channel.count())
-                 if self.device_channel.itemData(i) == previous), -1,
-            )
-            if index >= 0:
-                self.device_channel.setCurrentIndex(index)
-        self.device_channel.setEnabled(bool(cameras))
-        self.update_device_channel_action()
-
-    def current_device_camera(self, device):
-        camera_id = self.device_channel.currentData()
-        return next(
-            (camera for camera in (device or {}).get("cameras") or []
-             if camera.get("camera_id") == camera_id), None,
-        )
-
-    def update_device_channel_action(self, *_):
-        device = self.window.record("devices", self.tables["devices"].current_id())
-        camera = self.current_device_camera(device)
-        self.device_channel_open.setEnabled(
-            camera is not None and self.video_channel_ready(device, camera)
-        )
-
-    def open_device_channel(self):
-        device = self.window.record("devices", self.tables["devices"].current_id())
-        camera = self.current_device_camera(device)
-        if device is None or camera is None:
-            self.window.inform("请选择设备与监控通道。")
-            return
-        self.window.open_live(device, camera)
-
-    def render_device_sessions(self):
-        device = self.device_session_device
-        labels = {}
-        if device:
-            for camera in device.get("cameras") or []:
-                labels[camera.get("camera_id")] = (
-                    camera.get("room_name") or camera.get("name") or camera.get("camera_id")
-                )
-        risks = {"CRITICAL": "危险", "WARNING": "警告", "WATCH": "留意", "SAFE": "安全"}
-        self.render_rows("device_sessions", [
-            (item.get("event_id"), (
-                labels.get(item.get("camera_id")) or item.get("camera_id") or "—",
-                risks.get(item.get("risk_level"), item.get("risk_level") or "—"),
-                TableCell(local_time(item.get("created_at")), item.get("created_at")),
-                "双击查看",
-            ))
-            for item in self.device_sessions
-        ])
-
-    def open_device_event(self, *_):
-        event_id = self.tables["device_sessions"].current_id()
-        if not event_id:
-            self.window.inform("请选择一条事件录像。")
-            return
-        self.window.open_event(event_id)
 
     def make_people(self):
         layout = self.add("people", "人员与住户", "查看当前会话可访问的监护对象与团队成员。")
@@ -469,50 +357,6 @@ class Pages:
         self.add_table(users_box, "users", ["成员", "角色", "编号"], stretch=1)
         group.addWidget(users, 1)
         layout.addLayout(group, 1)
-        family_bar = QHBoxLayout()
-        family_bar.addWidget(label("家属账户", "muted"))
-        family_bar.addStretch()
-        self.family_new = button("新建家属账号", self.window.new_family_account, primary=True)
-        self.family_revoke = button("解绑所选", self.window.revoke_family_binding)
-        self.family_revoke.setEnabled(False)
-        family_bar.addWidget(self.family_new)
-        family_bar.addWidget(self.family_revoke)
-        layout.addLayout(family_bar)
-        self.family_note = label("正在加载家属账户…", "muted")
-        layout.addWidget(self.family_note)
-        table = self.add_table(
-            layout, "family_accounts", ["家属", "账号", "绑定住户", "关系", "状态"], stretch=1,
-        )
-        table.itemSelectionChanged.connect(self.update_family_actions)
-
-    def render_family_accounts(self):
-        out = []
-        for acc in self.family_rows:
-            bindings = acc.get("bindings") or []
-            if bindings:
-                for b in bindings:
-                    status = b.get("status")
-                    out.append((b.get("relationship_id"), (
-                        acc.get("display_name") or acc.get("username"),
-                        acc.get("username"),
-                        b.get("resident_name") or b.get("resident_id"),
-                        b.get("relation"),
-                        "已绑定" if status == "ACTIVE" else ("已解绑" if status == "REVOKED" else status),
-                    )))
-            else:
-                out.append((acc.get("user_id"), (
-                    acc.get("display_name") or acc.get("username"),
-                    acc.get("username"), "—", "—", "未绑定",
-                )))
-        self.render_rows("family_accounts", out, total=self.family_total)
-        self.family_note.setText(
-            f"共 {len(self.family_rows)} 个家属账户。" if self.family_rows else "暂无家属账户。"
-        )
-
-    def update_family_actions(self):
-        selected = self.tables["family_accounts"].current_id()
-        allowed = bool(selected) and self.window.role in ADMINS and not self.window.relay_mode
-        self.family_revoke.setEnabled(allowed)
 
     def make_models(self):
         layout = self.add("models", "AI 模型管理", "查看模型版本、指标与部署结果。")
@@ -542,358 +386,6 @@ class Pages:
         self.model_deploy.setEnabled(allowed)
         self.model_rollback.setEnabled(allowed)
         self.model_note.setVisible(self.window.relay_mode)
-
-    def make_alarm_rules(self):
-        layout = self.add("alarm_rules", "告警规则", "维护触发等级、最小风险、冷却与升级策略；停用后该规则不再产生新告警。")
-        bar = QHBoxLayout()
-        bar.addStretch()
-        self.rule_new = button("新建规则", self.window.new_alarm_rule, primary=True)
-        self.rule_edit = button("编辑所选", self.window.edit_alarm_rule)
-        self.rule_toggle = button("启用 / 停用", self.window.toggle_alarm_rule)
-        self.rule_edit.setEnabled(False)
-        self.rule_toggle.setEnabled(False)
-        for widget in (self.rule_new, self.rule_edit, self.rule_toggle):
-            bar.addWidget(widget)
-        layout.addLayout(bar)
-        table = self.add_table(
-            layout, "alarm_rules",
-            ["名称", "触发等级", "最小风险", "冷却(秒)", "持续(秒)", "升级(秒)", "状态"], stretch=1,
-        )
-        table.itemSelectionChanged.connect(self.update_rule_actions)
-
-    def update_rule_actions(self):
-        selected = self.tables["alarm_rules"].current_id() is not None
-        allowed = selected and self.window.role in ADMINS and not self.window.relay_mode
-        self.rule_edit.setEnabled(allowed)
-        self.rule_toggle.setEnabled(allowed)
-
-    def make_audit(self):
-        layout = self.add("audit", "审计日志", "查看本机构的操作留痕（登录、处置、配置变更与拒绝访问）；查看动作本身也会被记录。")
-        bar = QHBoxLayout()
-        bar.addWidget(label("结果", "muted"))
-        self.audit_result = combo([("", "全部"), ("SUCCESS", "成功"), ("DENIED", "拒绝")])
-        bar.addWidget(self.audit_result)
-        bar.addWidget(button("加载最近 100 条", self.window.load_audit_logs, primary=True))
-        bar.addStretch()
-        layout.addLayout(bar)
-        self.audit_note = label("尚未加载。", "muted")
-        layout.addWidget(self.audit_note)
-        self.add_table(layout, "audit", ["时间", "操作", "结果", "操作人", "资源", "来源"], stretch=1)
-
-    def render_audit(self):
-        status = {"SUCCESS": "成功", "DENIED": "拒绝"}
-        self.render_rows("audit", [
-            (row["audit_id"], (
-                TableCell(local_time(row.get("occurred_at")), row.get("occurred_at")),
-                row.get("action"),
-                status.get(row.get("result"), row.get("result")),
-                row.get("actor_user_id") or "—",
-                f"{row.get('resource_type') or '—'} {row.get('resource_id') or ''}".strip(),
-                row.get("client_type") or row.get("client_ip") or "—",
-            ))
-            for row in self.audit_rows
-        ], total=self.audit_total)
-        self.audit_note.setText(
-            f"共 {self.audit_total} 条，显示最近 {len(self.audit_rows)} 条。" if self.audit_rows else "尚未加载。"
-        )
-
-    def make_app_releases(self):
-        layout = self.add("app_releases", "App 版本", "注册、发布与下线移动端版本；发布后客户端启动时自动检查更新。注册与发布仅系统管理员可操作。")
-        bar = QHBoxLayout()
-        self.release_register = button("注册版本", self.window.register_app_release, primary=True)
-        self.release_publish = button("发布", self.window.publish_app_release)
-        self.release_withdraw = button("下线", self.window.withdraw_app_release)
-        self.release_remind = button("提醒更新", self.window.remind_app_release)
-        self.release_load = button("刷新", self.window.load_app_releases)
-        for widget in (self.release_register, self.release_publish, self.release_withdraw,
-                       self.release_remind, self.release_load):
-            bar.addWidget(widget)
-        bar.addStretch()
-        layout.addLayout(bar)
-        self.app_release_note = label("尚未加载。点击「刷新」查看已登记版本。", "muted")
-        layout.addWidget(self.app_release_note)
-        table = self.add_table(
-            layout, "app_releases",
-            ["版本", "平台", "渠道", "构建", "状态", "灰度", "强制", "发布时间"], stretch=1,
-        )
-        table.itemSelectionChanged.connect(self.update_release_actions)
-
-    def update_release_actions(self):
-        selected = self.tables["app_releases"].current_id() is not None
-        admin = self.window.role == "SYSTEM_ADMIN" and not self.window.relay_mode
-        self.release_register.setEnabled(admin)
-        self.release_publish.setEnabled(selected and admin)
-        self.release_withdraw.setEnabled(selected and admin)
-        self.release_remind.setEnabled(selected and admin)
-
-    def render_app_releases(self):
-        status_label = {"DRAFT": "草稿", "PUBLISHED": "已发布", "WITHDRAWN": "已下线"}
-        rows = self.app_release_rows
-        self.render_rows("app_releases", [
-            (row["app_release_id"], (
-                row.get("version"),
-                row.get("platform"),
-                row.get("channel"),
-                row.get("build_number"),
-                status_label.get(row.get("status"), row.get("status")),
-                f"{int(row.get('rollout_percent') or 0)}%",
-                "是" if row.get("force_update") else "否",
-                TableCell(local_time(row.get("published_at")), row.get("published_at")),
-            ))
-            for row in rows
-        ], total=self.app_release_total)
-        self.app_release_note.setText(
-            f"共 {self.app_release_total} 条。" if rows else "尚未加载。点击「刷新」查看已登记版本。"
-        )
-
-    def make_device_trends(self):
-        layout = self.add("device_trends", "设备趋势", "按设备查看近段时间的风险峰值曲线与运行状态（CPU）。")
-        bar = QHBoxLayout()
-        bar.addWidget(label("设备", "muted"))
-        self.trend_device = combo([])
-        self.trend_device.setMinimumWidth(240)
-        bar.addWidget(self.trend_device)
-        bar.addWidget(label("时间范围", "muted"))
-        self.trend_range = combo([(30, "近 30 分钟"), (60, "近 1 小时"), (360, "近 6 小时"), (1440, "近 24 小时")])
-        bar.addWidget(self.trend_range)
-        bar.addWidget(button("加载", self.window.load_device_trends, primary=True))
-        bar.addStretch()
-        layout.addLayout(bar)
-        self.trend_note = label("选择设备后点击「加载」。", "muted")
-        layout.addWidget(self.trend_note)
-        charts = QHBoxLayout()
-        self.risk_chart = QChart()
-        self.risk_chart.setTitle("风险峰值曲线")
-        self.runtime_chart = QChart()
-        self.runtime_chart.setTitle("CPU 运行状态")
-        for chart in (self.risk_chart, self.runtime_chart):
-            chart.legend().setVisible(True)
-            view = QChartView(chart)
-            view.setRenderHint(QPainter.RenderHint.Antialiasing)
-            view.setMinimumHeight(260)
-            charts.addWidget(view, 1)
-        layout.addLayout(charts, 1)
-
-    def render_device_trends(self, state):
-        devices = state.get("devices", [])
-        current = self.trend_device.currentData()
-        with QSignalBlocker(self.trend_device):
-            self.trend_device.clear()
-            for item in devices:
-                self.trend_device.addItem(item.get("name") or item.get("device_id"), item.get("device_id"))
-            if current:
-                index = self.trend_device.findData(current)
-                if index >= 0:
-                    self.trend_device.setCurrentIndex(index)
-        self.trend_note.setText(f"{len(devices)} 台设备，选择后点击「加载」。" if devices else "暂无设备。")
-
-    def update_trend_charts(self, risk, runtime):
-        self._fill_chart(self.risk_chart, risk.get("items") or [], "risk", 1.0, "风险")
-        self._fill_chart(self.runtime_chart, runtime.get("items") or [], "cpu_percent", 100.0, "CPU%")
-        self.trend_note.setText(
-            f"风险样本 {risk.get('sample_count', 0)} · 运行样本 {runtime.get('sample_count', 0)} · "
-            f"bucket {risk.get('bucket_seconds', '—')}s"
-        )
-
-    def _fill_chart(self, chart, items, field, ymax, name):
-        chart.removeAllSeries()
-        for axis in list(chart.axes()):
-            chart.removeAxis(axis)
-        series = QLineSeries()
-        series.setName(name)
-        x_min = x_max = None
-        for item in items:
-            at = item.get("at")
-            value = item.get(field)
-            if at is None or value is None:
-                continue
-            series.append(float(at), float(value))
-            x_min = at if x_min is None else min(x_min, at)
-            x_max = at if x_max is None else max(x_max, at)
-        if x_min is None:
-            return
-        chart.addSeries(series)
-        axis_x = QDateTimeAxis()
-        axis_x.setFormat("HH:mm")
-        axis_x.setTickCount(max(2, min(6, len(items))))
-        axis_x.setRange(QDateTime.fromMSecsSinceEpoch(int(x_min)), QDateTime.fromMSecsSinceEpoch(int(x_max)))
-        axis_y = QValueAxis()
-        axis_y.setRange(0.0, ymax)
-        axis_y.setLabelFormat("%.2f" if ymax <= 1 else "%.0f")
-        chart.addAxis(axis_x, Qt.AlignmentFlag.AlignBottom)
-        chart.addAxis(axis_y, Qt.AlignmentFlag.AlignLeft)
-        series.attachAxis(axis_x)
-        series.attachAxis(axis_y)
-
-    def make_device_commands(self):
-        layout = self.add("device_commands", "设备命令", "向在线设备下发 PING / 重启推理 / 更新配置命令，并跟踪回执状态。")
-        bar = QHBoxLayout()
-        bar.addWidget(label("设备", "muted"))
-        self.cmd_device = combo([])
-        self.cmd_device.setMinimumWidth(240)
-        bar.addWidget(self.cmd_device)
-        bar.addWidget(label("命令", "muted"))
-        self.cmd_type = combo([("PING", "PING 心跳"), ("RESTART_INFERENCE", "重启推理"), ("UPDATE_CONFIG", "更新配置")])
-        bar.addWidget(self.cmd_type)
-        self.cmd_params = QLineEdit()
-        self.cmd_params.setPlaceholderText('参数 JSON（可选），如 {"min_risk":0.8}')
-        bar.addWidget(self.cmd_params, 1)
-        bar.addWidget(button("下发", self.window.send_device_command, primary=True))
-        bar.addWidget(button("刷新历史", self.window.load_device_commands))
-        layout.addLayout(bar)
-        self.cmd_note = label("选择在线设备后下发；离线设备会被后端拒绝（DEVICE_OFFLINE）。", "muted")
-        layout.addWidget(self.cmd_note)
-        self.add_table(
-            layout, "device_commands",
-            ["命令编号", "类型", "状态", "下发时间", "结果", "消息"], stretch=1,
-        )
-
-    def render_device_commands(self, state):
-        devices = state.get("devices", [])
-        current = self.cmd_device.currentData()
-        with QSignalBlocker(self.cmd_device):
-            self.cmd_device.clear()
-            for item in devices:
-                label_text = f'{item.get("name") or item.get("device_id")}（{item.get("device_status")}）'
-                self.cmd_device.addItem(label_text, item.get("device_id"))
-            if current:
-                index = self.cmd_device.findData(current)
-                if index >= 0:
-                    self.cmd_device.setCurrentIndex(index)
-        if not devices:
-            self.cmd_note.setText("暂无设备。")
-
-    def update_command_history(self, items):
-        rows = [
-            (c.get("command_id"), (
-                (c.get("command_id") or "")[:8],
-                c.get("command_type"),
-                c.get("status"),
-                TableCell(local_time(c.get("issued_at")), c.get("issued_at")),
-                c.get("result") or c.get("error_code") or "—",
-                c.get("message") or "—",
-            ))
-            for c in items
-        ]
-        self.render_rows("device_commands", rows, total=len(rows))
-        self.cmd_note.setText(f"共 {len(rows)} 条命令记录。")
-
-    def make_push_center(self):
-        layout = self.add("push_center", "推送与通知", "查看推送投递统计（管理员），并设置个人推送偏好；站内通知不受偏好影响。")
-        bar = QHBoxLayout()
-        bar.addWidget(button("刷新统计", self.window.load_push_stats, primary=True))
-        bar.addStretch()
-        layout.addLayout(bar)
-        self.push_stats_note = label("尚未加载推送统计。", "muted")
-        self.push_stats_note.setWordWrap(True)
-        layout.addWidget(self.push_stats_note)
-        layout.addWidget(label("我的推送偏好（静音后仅影响 App 推送，站内通知照常）", "muted"))
-        grid = QGridLayout()
-        self.pref_types = QLineEdit()
-        self.pref_types.setPlaceholderText("逗号分隔：ALARM_CREATED,ALARM_ESCALATED,DEVICE_OFFLINE,APP_UPDATE")
-        self.pref_levels = QLineEdit()
-        self.pref_levels.setPlaceholderText("逗号分隔：CRITICAL,WARNING,SAFE")
-        self.pref_qs = QLineEdit()
-        self.pref_qs.setPlaceholderText("免打扰开始小时 0-23（可空）")
-        self.pref_qe = QLineEdit()
-        self.pref_qe.setPlaceholderText("免打扰结束小时 0-23（可空）")
-        grid.addWidget(label("静音类型", "muted"), 0, 0)
-        grid.addWidget(self.pref_types, 0, 1)
-        grid.addWidget(label("静音等级", "muted"), 1, 0)
-        grid.addWidget(self.pref_levels, 1, 1)
-        grid.addWidget(label("免打扰开始", "muted"), 2, 0)
-        grid.addWidget(self.pref_qs, 2, 1)
-        grid.addWidget(label("免打扰结束", "muted"), 3, 0)
-        grid.addWidget(self.pref_qe, 3, 1)
-        layout.addLayout(grid)
-        bar2 = QHBoxLayout()
-        bar2.addStretch()
-        bar2.addWidget(button("保存偏好", self.window.save_notification_prefs, primary=True))
-        layout.addLayout(bar2)
-        layout.addStretch()
-
-    def render_push_center(self):
-        if not self.push_requested:
-            self.push_requested = True
-            self.window.load_push_stats()
-            self.window.load_notification_prefs()
-
-    def render_push_stats(self, data):
-        notifications = data.get("notifications", {})
-        deliveries = data.get("deliveries", {})
-        tokens = data.get("tokens", {})
-        self.push_stats_note.setText(
-            f"通知：总 {notifications.get('total', 0)} · 未读 {notifications.get('unread', 0)} · 按状态 {notifications.get('by_status', {})}\n"
-            f"投递：总 {deliveries.get('total', 0)} · 失败率 {round(float(deliveries.get('failure_rate', 0)) * 100, 1)}% · "
-            f"重试中 {deliveries.get('retrying', 0)} · 按状态 {deliveries.get('by_status', {})}\n"
-            f"Token：活跃 {tokens.get('active', 0)} · 活跃用户 {tokens.get('active_users', 0)}"
-        )
-
-    def fill_notification_prefs(self, data):
-        self.pref_types.setText(", ".join(data.get("muted_types") or []))
-        self.pref_levels.setText(", ".join(data.get("muted_levels") or []))
-        self.pref_qs.setText("" if data.get("quiet_start_hour") is None else str(data.get("quiet_start_hour")))
-        self.pref_qe.setText("" if data.get("quiet_end_hour") is None else str(data.get("quiet_end_hour")))
-
-    def collect_notification_prefs(self):
-        def split(text):
-            return [item.strip() for item in text.split(",") if item.strip()]
-
-        quiet_start = self.pref_qs.text().strip()
-        quiet_end = self.pref_qe.text().strip()
-        return {
-            "muted_types": split(self.pref_types.text()),
-            "muted_levels": split(self.pref_levels.text()),
-            "quiet_start_hour": int(quiet_start) if quiet_start else None,
-            "quiet_end_hour": int(quiet_end) if quiet_end else None,
-        }
-
-    def make_install_coverage(self):
-        layout = self.add("install_coverage", "安装覆盖率", "按平台/版本查看安装分布与待更新数量，并展示近 7 天上报趋势。")
-        bar = QHBoxLayout()
-        bar.addWidget(button("刷新", self.window.load_install_coverage, primary=True))
-        bar.addStretch()
-        layout.addLayout(bar)
-        self.coverage_note = label("点击「刷新」加载安装统计。", "muted")
-        layout.addWidget(self.coverage_note)
-        self.add_table(
-            layout, "install_versions",
-            ["平台", "渠道", "版本", "构建", "安装数", "占比", "最新"], stretch=1,
-        )
-        self.coverage_chart = QChart()
-        self.coverage_chart.setTitle("近 7 天上报趋势")
-        self.coverage_chart.legend().setVisible(True)
-        view = QChartView(self.coverage_chart)
-        view.setRenderHint(QPainter.RenderHint.Antialiasing)
-        view.setMinimumHeight(200)
-        layout.addWidget(view, 1)
-
-    def render_install_coverage(self):
-        out = [
-            (f"{v.get('platform')}-{v.get('channel')}-{v.get('version')}-{v.get('build_number')}", (
-                v.get("platform"), v.get("channel"), v.get("version"), v.get("build_number"),
-                v.get("installs"), f"{float(v.get('share') or 0) * 100:.1f}%",
-                "是" if v.get("is_latest") else "否",
-            ))
-            for v in self.coverage_rows
-        ]
-        self.render_rows("install_versions", out, total=self.coverage_total)
-
-    def update_install_coverage(self, stats, trend):
-        self.coverage_rows = stats.get("versions") or []
-        self.coverage_total = stats.get("total_installs") or 0
-        self.render_install_coverage()
-        self.coverage_note.setText(
-            f"总安装 {stats.get('total_installs', 0)} · 近 7 天活跃 {stats.get('active_7d', 0)} · "
-            f"待更新 {stats.get('outdated_installs', 0)}"
-        )
-        items = []
-        for day in trend.get("days") or []:
-            ms = QDateTime.fromString(str(day.get("date")), "yyyy-MM-dd").toMSecsSinceEpoch()
-            if ms > 0:
-                items.append({"at": ms, "devices": day.get("devices", 0)})
-        ymax = max([1.0] + [float(i["devices"]) for i in items])
-        self._fill_chart(self.coverage_chart, items, "devices", ymax, "上报设备数")
 
     def make_analytics(self):
         layout = self.add("analytics", "处置统计", "按发生日期汇总当前会话的数据。提前量仅统计已有实测数值的确认跌倒事件。")
@@ -936,7 +428,10 @@ class Pages:
         bar = QHBoxLayout()
         self.run_diagnostics = button("检查 REST / WS / 视频", self.window.diagnose)
         bar.addWidget(self.run_diagnostics)
-        bar.addWidget(button("复制诊断摘要", self.window.copy_diagnostics))
+        copy_diagnostics = CopyButton("复制诊断摘要", self.window.diagnostics_text)
+        copy_diagnostics.copied.connect(lambda: self.window.inform("已复制连接状态与时间，可供机构管理员排查。"))
+        copy_diagnostics.failed.connect(lambda: self.window.inform("复制失败，请重新复制。", "error"))
+        bar.addWidget(copy_diagnostics)
         bar.addWidget(button("值班帮助（F1）", self.window.show_help))
         bar.addStretch()
         inner.addLayout(bar)
@@ -976,13 +471,15 @@ class Pages:
         help_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(help_label)
 
-        def copy(value, message):
-            QApplication.clipboard().setText(value)
-            self.window.inform(message)
-
         actions = QHBoxLayout()
-        actions.addWidget(button("复制同机中继地址", lambda: copy(address, "已复制同机中继地址。")))
-        actions.addWidget(button("复制 Edge 接入令牌", lambda: copy(relay.edge_token, "已复制 Edge 接入令牌。")))
+        for text, value, message in (
+            ("复制同机中继地址", address, "已复制同机中继地址。"),
+            ("复制 Edge 接入令牌", relay.edge_token, "已复制 Edge 接入令牌。"),
+        ):
+            copy = CopyButton(text, lambda value=value: value)
+            copy.copied.connect(lambda message=message: self.window.inform(message))
+            copy.failed.connect(lambda: self.window.inform("复制失败，请重新复制。", "error"))
+            actions.addWidget(copy)
         actions.addStretch()
         layout.addLayout(actions)
 
@@ -1019,9 +516,6 @@ class Pages:
         state = self.window.state
         self.workspaces.sync()
         self.window.navigation["enrollment"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
-        self.window.navigation["alarm_rules"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
-        self.window.navigation["audit"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
-        self.window.navigation["app_releases"].setVisible(self.window.role in ADMINS and not self.window.relay_mode)
         key = self.window.page
         if key == "dashboard":
             self.workspaces.render_onboarding()
@@ -1039,7 +533,7 @@ class Pages:
                 (alarm["alarm_id"], (self.place(alarm),
                                      TableCell(RISK.get(alarm.get("risk_level"), RISK["UNKNOWN"])[0], 3 - priority(alarm)),
                                      STATUS.get(alarm.get("status"), alarm.get("status")),
-                                     self.window.user_name(alarm.get("handler_user_id")),
+                                     owner_name(self.window, alarm),
                                      TableCell(local_time(alarm.get("created_at")), alarm.get("created_at"))))
                 for alarm in alarms
             ]
@@ -1069,7 +563,6 @@ class Pages:
                 for d in state.get("devices", [])
             ])
             self.update_device_action()
-            self.render_device_sessions()
             self.render_rows("commands", [
                 (command["command_id"], (
                     (self.window.record("devices", command.get("device_id")) or {}).get("name") or command.get("device_id"),
@@ -1087,64 +580,27 @@ class Pages:
                 return not search or any(search in str(person.get(field) or "").casefold() for field in fields)
 
             self.render_rows("residents", [
-                (p["resident_id"], (p.get("name"), p.get("room_name") or p.get("room_id"), p["resident_id"]))
-                for p in residents if matches(p, ("name", "room_name", "room_id", "resident_id"))
+                (p["resident_id"], (p.get("name"), p.get("room_name"), p["resident_id"]))
+                for p in residents if matches(p, ("name", "room_name", "resident_id"))
             ], total=len(residents))
             self.render_rows("users", [
                 (p["user_id"], (p.get("display_name") or p.get("username"), ROLE.get(p.get("role"), p.get("role")), p["user_id"]))
                 for p in users if (not role or p.get("role") == role) and matches(p, ("display_name", "username", "user_id"))
             ], total=len(users))
-            self.render_family_accounts()
-            if not self.family_requested:
-                self.family_requested = True
-                self.window.load_family_accounts()
         elif key == "models":
-            lifecycle_label = {"PRODUCTION": "生产", "CANARY": "灰度", "CANDIDATE": "候选",
-                               "DEPRECATED": "弃用", "VALIDATED": "已验证", "ARCHIVED": "归档"}
             self.render_rows("models", [
-                (m["model_id"], (m.get("model_version"), m.get("model_version"),
-                                 lifecycle_label.get(m.get("lifecycle"), m.get("lifecycle")),
-                                 m.get("dataset_version"), m.get("lifecycle")))
+                (m["model_id"], (m.get("name"), m.get("model_version"),
+                                 {"PRODUCTION": "生产", "CANDIDATE": "候选", "ARCHIVED": "归档"}.get(m.get("stage"), m.get("stage")),
+                                 m.get("dataset_version"), m.get("deployed_devices")))
                 for m in state.get("models", [])
             ])
             self.update_model_actions()
             self.render_rows("deployments", [
                 (m.get("deployment_id", m.get("command_id")), (
                     m.get("deployment_id", m.get("command_id")), m.get("model_id") or m.get("model_version"),
-                    (f"{m.get('succeeded_device_count', 0)}/{m.get('target_device_count', 0)}"
-                     if m.get("target_device_count") is not None
-                     else ", ".join(m.get("device_ids") or []) or m.get("device_id")),
-                    task_status(m)))
+                    ", ".join(m.get("device_ids") or []) or m.get("device_id"), task_status(m)))
                 for m in state.get("deployments", [])
             ])
-        elif key == "alarm_rules":
-            rules = state.get("alarm_rules", [])
-            status_label = {"ACTIVE": "启用", "INACTIVE": "停用"}
-            self.render_rows("alarm_rules", [
-                (r["rule_id"], (
-                    r.get("name"),
-                    RISK.get(r.get("risk_level"), RISK["UNKNOWN"])[0],
-                    f"{float(r.get('min_risk') or 0):.2f}",
-                    r.get("cooldown_seconds"),
-                    r.get("sustained_seconds") if r.get("sustained_seconds") is not None else "—",
-                    r.get("escalate_after_seconds") if r.get("escalate_after_seconds") is not None else "—",
-                    status_label.get(r.get("status"), r.get("status")),
-                ))
-                for r in rules
-            ], total=len(rules))
-            self.update_rule_actions()
-        elif key == "audit":
-            self.render_audit()
-        elif key == "app_releases":
-            self.render_app_releases()
-        elif key == "install_coverage":
-            self.render_install_coverage()
-        elif key == "push_center":
-            self.render_push_center()
-        elif key == "device_commands":
-            self.render_device_commands(state)
-        elif key == "device_trends":
-            self.render_device_trends(state)
         elif key == "analytics":
             self.render_rows(key, self.analytics.update(state))
         elif key == "reports":
@@ -1222,13 +678,6 @@ class Pages:
                 "models": "等待 Edge 上报模型版本。" if self.window.relay_mode else "当前暂无可见的模型版本。",
                 "deployments": "本次会话暂无部署任务。",
                 "analytics": "暂无可统计的事件或告警。",
-                "alarm_rules": "暂无告警规则。",
-                "audit": "尚未加载审计日志。",
-                "app_releases": "尚未加载版本列表。",
-                "family_accounts": "暂无家属账户。",
-                "install_versions": "尚未加载版本分布。",
-                "device_commands": "暂无命令记录。",
-                "device_sessions": "暂无事件录像。",
             }[key]
         state_label = self.table_status[key]
         if state_label.text() != description:
@@ -1286,7 +735,7 @@ class Pages:
             top.addWidget(button("处置", lambda _, key=alarm["alarm_id"]: self.window.select_alarm(key)))
             layout.addLayout(top)
             layout.addWidget(label(
-                f"{STATUS.get(alarm.get('status'), '未知')}  ·  {self.window.user_name(alarm.get('handler_user_id'))}  ·  {local_time(alarm.get('created_at'))}", "muted",
+                f"{STATUS.get(alarm.get('status'), '未知')}  ·  {owner_name(self.window, alarm)}  ·  {local_time(alarm.get('created_at'))}", "muted",
             ))
             self.queue.addWidget(card)
         if not pending:
@@ -1465,7 +914,7 @@ class Pages:
         status = alarm.get("status")
         for line in (
             f"处置阶段  {STATUS.get(status, status)}",
-            f"处理人员  {self.window.user_name(alarm.get('handler_user_id'))}",
+            f"处理人员  {owner_name(self.window, alarm)}",
             f"发生时间  {local_time(alarm.get('created_at'))}",
             f"风险值  {pct(alarm.get('risk'))}",
         ):
@@ -1479,12 +928,11 @@ class Pages:
                 "IN_PROGRESS": (("关闭告警", "resolve"),),
             }
             if self.window.controller.cloud.config.cloud_stream:
-                defer_item = ("恢复", "resume") if alarm.get("deferred_until") else ("延后", "defer")
                 options = {
-                    "NEW": (("分派", "assign"), defer_item),
-                    "ASSIGNED": (("确认", "acknowledge"), defer_item),
-                    "ACKNOWLEDGED": (("赶往现场", "on_my_way"), defer_item),
-                    "IN_PROGRESS": (("关闭告警", "resolve"), defer_item),
+                    "NEW": (("分派", "assign"),),
+                    "ASSIGNED": (("确认", "acknowledge"),),
+                    "ACKNOWLEDGED": (("赶往现场", "on_my_way"),),
+                    "IN_PROGRESS": (("关闭告警", "resolve"),),
                 }
             for title, operation in options.get(status, ()):
                 box.addWidget(button(title, lambda _, action=operation: self.window.alarm_action(action)))

@@ -49,7 +49,7 @@ class MockCloud:
 
     def _on_connect(self, client, userdata, flags, reason, properties) -> None:
         if not reason.is_failure:
-            client.subscribe(f"falljepa/v1/device/{self.device_id or '+'}/+", qos=1)
+            client.subscribe(f"falljepa/v1/device/{self.device_id or '+'}/#", qos=1)
 
     def _on_subscribe(self, client, userdata, mid, reason_codes, properties) -> None:
         if not any(code.is_failure for code in reason_codes):
@@ -60,8 +60,8 @@ class MockCloud:
 
     def send_command(self, device_id: str, command_type: str, parameters: dict | None = None) -> dict:
         payload = {
-            "command_id": str(uuid4()), "device_id": device_id,
-            "command_type": command_type, "parameters": parameters or {}, "status": "PENDING",
+            "command_id": str(uuid4()), "command_type": command_type,
+            "parameters": parameters or {}, "issued_at": 0, "expires_at": 9999999999999,
         }
         return self.publish("COMMAND", device_id, payload)
 

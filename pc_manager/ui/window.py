@@ -1,7 +1,5 @@
 """Desktop application shell and orchestration."""
 
-import json
-
 from contextlib import suppress
 from pathlib import Path
 from threading import Event, Lock
@@ -11,7 +9,7 @@ from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal, 
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtNetwork import QNetworkAccessManager
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFrame, QHBoxLayout, QInputDialog, QLineEdit, QListWidget, QListWidgetItem,
+    QApplication, QDialog, QFrame, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
     QMessageBox, QProgressBar, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -20,7 +18,9 @@ from pc_manager.client import ApiError, CloudClient, ConnectionConfig, PcControl
 from pc_manager.mock_cloud import start_mock
 from pc_manager.mock_data import TEMPORARY_PASSWORD, TEMPORARY_USERNAME
 
-from .dialogs import ConnectionDialog, EventDialog, alarm_rule_dialog, app_release_dialog, family_account_dialog, form_dialog, resolution
+from .dialogs import ConnectionDialog, EventDialog, form_dialog, resolution
+from .clipboard import copy_text
+from .equi_data import apply_profiles, record_profile
 from .notifications import AlarmNotifications, NotificationsDialog
 from .pages import Pages
 from .widgets import ADMINS, DEVICE, OPERATORS, ROLE, button, combo, label, local_time, panel, pct
@@ -51,9 +51,13 @@ class Window(QFrame):
 
     def __init__(self, *, initial_config=None, live_receiver=None, relay=None, relay_error=None):
         super().__init__(objectName="workspace")
-        self.setWindowTitle("Fall-JEPA Manager · 跌倒预警值班台")
-        self.resize(1320, 790)
-        self.setMinimumSize(1050, 660)
+        self.setWindowTitle("守衡 · EquiGuard")
+        self.resize(1280, 720)
+        self.setMinimumSize(736, 414)
+        self.desktop = None
+        self.last_account_name = ""
+        self.demo_service = None
+        self.read_history = {}
         self.resources = Path(__file__).resolve().parents[1] / "resources"
         self.relay = relay
         self.relay_error = relay_error
@@ -112,21 +116,50 @@ class Window(QFrame):
     def service_name(self):
         return "Edge 中继" if self.relay_mode else "Cloud"
 
+    def enable_equiguard(self):
+        from .desktop import Desktop
+
+        # Keep the existing specialist workflows available behind the ten primary
+        # pages. They share the active session and have a single way back.
+        self.rail.hide()
+        self.native_header.insertWidget(0, self.back_to_overview)
+        self.native_header.setStretch(1, 1)
+        self.native.setMinimumSize(940, 620)
+        self.layout().removeWidget(self.native)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.native)
+        self.native = scroll
+        self.layout().addWidget(scroll, 1)
+        self.desktop = Desktop(self)
+        self.layout().addWidget(self.desktop.view, 1)
+        self.native.hide()
+        self.back_to_overview.show()
+        self.session_rendered.connect(self.desktop.publish)
+
     def make_shell(self):
-        root = QHBoxLayout(self)
+        container = QHBoxLayout(self)
+        container.setContentsMargins(0, 0, 0, 0)
+        self.native = QWidget(objectName="workspace")
+        container.addWidget(self.native)
+        root = QHBoxLayout(self.native)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         rail = QFrame(objectName="sidebar")
+        self.rail = rail
         rail.setFixedWidth(202)
         nav = QVBoxLayout(rail)
         nav.setContentsMargins(14, 22, 14, 16)
         nav.setSpacing(5)
-        section = label("Fall-JEPA", "brand")
+        section = label("守衡 · EquiGuard", "section")
         section.setContentsMargins(9, 0, 0, 0)
         nav.addWidget(section)
         subhead = label("跌倒预警值班台", "muted")
         subhead.setContentsMargins(10, 0, 0, 0)
         nav.addWidget(subhead)
+        self.back_to_overview = button("返回工作台", self.return_to_overview, primary=True)
+        self.back_to_overview.hide()
+        nav.addWidget(self.back_to_overview)
         nav.addSpacing(16)
         sidebar_scroll = QScrollArea()
         sidebar_scroll.setObjectName("sideScroll")
@@ -142,8 +175,8 @@ class Window(QFrame):
         self.navigation = {}
         for group, items in (
             ("值班", (("dashboard", "值班总览"), ("live", "实时监控"), ("rooms", "多画面"), ("alarms", "告警中心"), ("board", "处置看板"), ("history", "事件历史"))),
-            ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("device_trends", "设备趋势"), ("reports", "报告中心"))),
-            ("管理", (("devices", "设备管理"), ("device_commands", "设备命令"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("alarm_rules", "告警规则"), ("app_releases", "App 版本"), ("install_coverage", "安装覆盖率"), ("push_center", "推送与通知"), ("audit", "审计日志"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
+            ("复盘", (("activity", "交接记录"), ("analytics", "处置统计"), ("reports", "报告中心"))),
+            ("管理", (("devices", "设备管理"), ("enrollment", "跨端接入"), ("people", "人员与住户"), ("models", "AI 模型管理"), ("diagnostics", "设置与诊断"), ("help", "帮助中心"))),
         ):
             caption = label(group, "eyebrow")
             caption.setContentsMargins(10, 6, 0, 2)
@@ -157,7 +190,7 @@ class Window(QFrame):
                 list_layout.addWidget(item)
             list_layout.addSpacing(7)
         list_layout.addStretch()
-        nav.addWidget(label(f"Manager {__version__}", "muted"))
+        nav.addWidget(label(f"守衡 · EquiGuard {__version__}", "muted"))
         root.addWidget(rail)
         center = QWidget()
         content = QVBoxLayout(center)
@@ -165,6 +198,7 @@ class Window(QFrame):
         content.setContentsMargins(0, 0, 0, 0)
         top = QFrame(objectName="topbar")
         header = QHBoxLayout(top)
+        self.native_header = header
         header.setContentsMargins(28, 9, 22, 9)
         connection_group = QVBoxLayout()
         connection_group.setSpacing(2)
@@ -228,7 +262,13 @@ class Window(QFrame):
         self.search_key.activated.connect(self.show_search)
         self.navigate("dashboard")
 
+    def return_to_overview(self):
+        if self.desktop:
+            self.desktop.show_workspace()
+
     def navigate(self, key):
+        if self.desktop and self.controller:
+            self.desktop.show_tools()
         if self.page == "live" and key != "live":
             self.stop_live_media()
         if self.page == "rooms" and key != "rooms":
@@ -247,6 +287,7 @@ class Window(QFrame):
         if self.controller and not self.state.get("user"):
             self.end_session("登录会话已失效，请重新登录。")
             return
+        apply_profiles(self)
         diagnostics = self.state.get("diagnostics", {})
         ws, api = diagnostics.get("websocket"), diagnostics.get("api")
         synced = diagnostics.get("last_sync_at")
@@ -293,7 +334,8 @@ class Window(QFrame):
         self.actor.setText(f"{user_name}  ·  {ROLE.get(self.role, '—')}" if user else user_name)
         self.notifications.sync(self.controller, self.state.get("alarms", []))
         self.update_notification_badge()
-        self.pages.render()
+        if not self.desktop or self.desktop.view.isHidden() or self.page == "live":
+            self.pages.render()
         self.session_rendered.emit()
 
     def run(self, work, success=None, failed=None, *, locked=True, task=None, quiet=False):
@@ -342,6 +384,8 @@ class Window(QFrame):
         self.activity.setVisible(state == "pending")
         self.dismiss_notice.setVisible(state != "pending")
         self.notice_row.setVisible(bool(text))
+        if self.desktop and text and state != "pending" and not self.desktop.view.isHidden():
+            self.desktop.message.emit(text, state == "error")
 
     def recover(self):
         diagnostic = self.state.get("diagnostics", {})
@@ -372,6 +416,12 @@ class Window(QFrame):
     def end_session(self, notice, *, revoke=False):
         prefer_mode = self.mode
         controller, mock = self.controller, self.mock
+        self.last_account_name = (self.state.get("user") or {}).get("display_name") or ""
+        if self.desktop:
+            self.desktop.leave_session()
+            if mock:
+                self.demo_service = mock
+                mock = None
         leave = self.stop_live_media(defer=True)
         self.controller = self.mock = None
         self.state = {}
@@ -413,17 +463,22 @@ class Window(QFrame):
             dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             dialog.open()
 
-    def copy_diagnostics(self):
+    def diagnostics_text(self):
         state = self.state.get("diagnostics", {})
         lines = [
-            f"Fall-JEPA Manager {__version__}",
+            f"守衡 · EquiGuard {__version__}",
             f"环境：{self.mode_name or '未连接'}",
             f"REST {state.get('api', '—')} · WebSocket {state.get('websocket', '—')} · JWT {state.get('auth', '—')}",
             f"最近同步：{local_time(state.get('last_sync_at'), '%Y-%m-%d %H:%M:%S')}",
             f"最近推送：{local_time(state.get('last_message_at'), '%Y-%m-%d %H:%M:%S')}",
         ]
-        QApplication.clipboard().setText("\n".join(lines))
-        self.inform("已复制连接状态与时间，可供机构管理员排查。")
+        return "\n".join(lines)
+
+    def copy_diagnostics(self):
+        if copy_text(self.diagnostics_text()):
+            self.inform("已复制连接状态与时间，可供机构管理员排查。")
+        else:
+            self.inform("复制失败，请重新复制。", "error")
 
     def require_cloud(self):
         if not self.controller:
@@ -454,12 +509,13 @@ class Window(QFrame):
 
     def open_connection(self, config, username, password, *, demo=False, relay=False,
                         on_error=None, on_success=None, canceled=None):
+        retained = self.demo_service if demo else None
         def work():
             if canceled and canceled.is_set():
                 return None
             controller, mock = None, None
             try:
-                mock = start_mock() if demo else None
+                mock = (retained or start_mock()) if demo else None
                 selected = ConnectionConfig(mock.base_url, mock.ws_url, timeout=3) if mock else config
                 controller = PcController(CloudClient(selected), on_change=self.changed.emit)
                 controller.login(username, password)
@@ -467,7 +523,7 @@ class Window(QFrame):
                     controller.refresh()
                 return controller, mock
             except Exception:
-                self.close_session(controller, mock)
+                self.close_session(controller, None if retained else mock)
                 if canceled and canceled.is_set():
                     return None
                 raise
@@ -476,7 +532,7 @@ class Window(QFrame):
             if pair is None:
                 return
             if canceled and canceled.is_set():
-                self.run(lambda: self.close_session(*pair), locked=False)
+                self.run(lambda: self.close_session(pair[0], None if retained else pair[1]), locked=False)
                 return
             if not demo and not relay:
                 try:
@@ -490,6 +546,10 @@ class Window(QFrame):
                         self.inform(message)
                     return
             old_controller, old_mock = self.controller, self.mock
+            if self.desktop:
+                self.desktop.leave_session()
+                if retained:
+                    self.demo_service = None
             self.stop_live_media()
             self.pages.stop_room_feeds()
             for dialog in self.findChildren(QDialog, options=Qt.FindChildOption.FindDirectChildrenOnly):
@@ -500,13 +560,18 @@ class Window(QFrame):
             self.mode_name = {"local": "演示模式", "edge": "真实联通", "cloud": "真实联通 · Cloud"}[self.mode]
             self.notifications.reset(None)
             self.state = self.controller.snapshot()
+            apply_profiles(self)
+            self.notifications.sync(self.controller, self.state.get("alarms", []))
             if not demo and not relay:
                 self.boot_config = config
                 self.load_error = None
             self.inform("")
             if old_controller or old_mock:
                 self.run(lambda: self.close_session(old_controller, old_mock), locked=False)
-            self.navigate("dashboard")
+            if self.desktop:
+                self.desktop.show_workspace("overview")
+            else:
+                self.navigate("dashboard")
             self.render()
             self.controller.start_live()
             if on_success:
@@ -616,6 +681,7 @@ class Window(QFrame):
             def show(event):
                 if self.controller is not controller or self.page != source:
                     return
+                event = record_profile(self, event)
                 related = next((a for a in self.state.get("alarms", []) if a.get("event_id") == event_id), alarm)
                 dialog = EventDialog(self, event, related, back_label=back_label)
                 dialog.exec()
@@ -652,24 +718,6 @@ class Window(QFrame):
             payload = resolution(self)
             if payload is None:
                 return
-        elif operation == "defer":
-            reason_field = QLineEdit()
-            reason_field.setPlaceholderText("例如：正在赶往现场，稍后处理")
-
-            def validate_reason():
-                if reason_field.text().strip():
-                    return None
-                return reason_field, "请填写延后原因。"
-
-            if not form_dialog(
-                self, "延后处理", [("延后原因", reason_field)],
-                submit="确认延后", validate=validate_reason,
-                hint="延后期间暂停自动升级，默认 30 分钟后恢复判定。",
-            ):
-                return
-            payload = {"reason": reason_field.text().strip()}
-        elif operation == "resume":
-            payload = {}
         self.run(
             lambda: controller.alarm_action(alarm["alarm_id"], operation, **payload),
             lambda _: self.inform(f"{self.service_name}已确认告警更新。"),
@@ -805,28 +853,6 @@ class Window(QFrame):
             QMessageBox.information(self, "设备详情", "\n".join(lines))
         self.run(lambda: controller.cloud.device(device["device_id"]), show)
 
-    def load_device_events(self):
-        device = self.record("devices", self.pages.tables["devices"].current_id())
-        controller = self.require_cloud()
-        if not controller:
-            return
-        if not device:
-            self.inform("请先选择设备。")
-            return
-        self.run(
-            lambda: controller.cloud.device_events(device["device_id"]),
-            lambda data: self.show_device_events(device, data),
-            lambda message: self.inform(message),
-            locked=False,
-        )
-
-    def show_device_events(self, device, data):
-        self.pages.device_session_device = device
-        self.pages.device_sessions = list(data or [])
-        self.pages.render()
-        if not self.pages.device_sessions:
-            self.inform(f"{device.get('name') or device['device_id']} 暂无事件录像。")
-
     def device_config(self):
         device = self.record("devices", self.pages.tables["devices"].current_id())
         controller = self.require_cloud()
@@ -925,278 +951,6 @@ class Window(QFrame):
             lambda data: self.inform(f"Cloud 已受理任务 {data.get('deployment_id') or data.get('command_id') or '—'}。"),
         )
 
-    def new_alarm_rule(self):
-        self.open_alarm_rule()
-
-    def edit_alarm_rule(self):
-        rule = self.record("alarm_rules", self.pages.tables["alarm_rules"].current_id())
-        if rule:
-            self.open_alarm_rule(rule)
-
-    def open_alarm_rule(self, rule=None):
-        controller = self.require_cloud()
-        if not controller or self.role not in ADMINS:
-            self.inform("仅机构管理员可维护告警规则。")
-            return
-        payload = alarm_rule_dialog(self, rule)
-        if not payload:
-            return
-        if rule:
-            self.run(
-                lambda: controller.cloud.update_alarm_rule(rule["rule_id"], payload),
-                lambda _: self._rule_saved("规则已更新。"),
-            )
-        else:
-            self.run(
-                lambda: controller.cloud.create_alarm_rule(payload),
-                lambda _: self._rule_saved("规则已创建。"),
-            )
-
-    def toggle_alarm_rule(self):
-        rule = self.record("alarm_rules", self.pages.tables["alarm_rules"].current_id())
-        controller = self.require_cloud()
-        if not rule or not controller or self.role not in ADMINS:
-            self.inform("请先选择规则，并使用管理员账号。")
-            return
-        target = "INACTIVE" if rule.get("status") == "ACTIVE" else "ACTIVE"
-        self.run(
-            lambda: controller.cloud.update_alarm_rule(rule["rule_id"], {"status": target}),
-            lambda _: self._rule_saved("已停用规则。" if target == "INACTIVE" else "已启用规则。"),
-        )
-
-    def _rule_saved(self, message):
-        self.inform(message)
-        self.refresh()
-
-    def load_audit_logs(self):
-        controller = self.require_cloud()
-        if not controller or self.role not in ADMINS:
-            self.inform("仅管理员可查看审计日志。")
-            return
-        result = self.pages.audit_result.currentData() or None
-        self.run(
-            lambda: controller.cloud.audit_logs(result=result),
-            self._audit_loaded,
-        )
-
-    def _audit_loaded(self, data):
-        self.pages.audit_rows = data.get("items") or []
-        self.pages.audit_total = data.get("total") or 0
-        self.pages.render_audit()
-        self.inform(f"已加载审计日志 {len(self.pages.audit_rows)} 条。")
-
-    def load_app_releases(self):
-        controller = self.require_cloud()
-        if not controller:
-            self.inform("请先连接 Cloud。")
-            return
-        self.run(lambda: controller.cloud.app_releases(), self._releases_loaded)
-
-    def _releases_loaded(self, data):
-        self.pages.app_release_rows = data.get("items") or []
-        self.pages.app_release_total = data.get("total") or 0
-        self.pages.render_app_releases()
-        self.inform(f"已加载版本 {len(self.pages.app_release_rows)} 条。")
-
-    def _selected_release(self):
-        release_id = self.pages.tables["app_releases"].current_id()
-        return next(
-            (row for row in getattr(self.pages, "app_release_rows", [])
-             if row.get("app_release_id") == release_id),
-            None,
-        )
-
-    def register_app_release(self):
-        controller = self.require_cloud()
-        if not controller or self.role != "SYSTEM_ADMIN":
-            self.inform("仅系统管理员可注册版本。")
-            return
-        payload = app_release_dialog(self)
-        if not payload:
-            return
-        self.run(
-            lambda: controller.cloud.register_app_release(payload),
-            lambda _: (self.inform("版本已登记（草稿），可继续发布。"), self.load_app_releases()),
-        )
-
-    def publish_app_release(self):
-        controller = self.require_cloud()
-        release = self._selected_release()
-        if not controller or self.role != "SYSTEM_ADMIN" or not release:
-            self.inform("请选择版本并使用系统管理员账号。")
-            return
-        percent, confirmed = QInputDialog.getInt(
-            self, "发布版本", f"灰度比例（0–100）：{release.get('version')}", 100, 0, 100,
-        )
-        if not confirmed:
-            return
-        self.run(
-            lambda: controller.cloud.publish_app_release(release["app_release_id"], {"rollout_percent": percent}),
-            lambda _: (self.inform(f"已发布（灰度 {percent}%）。"), self.load_app_releases()),
-        )
-
-    def withdraw_app_release(self):
-        controller = self.require_cloud()
-        release = self._selected_release()
-        if not controller or self.role != "SYSTEM_ADMIN" or not release:
-            self.inform("请选择版本并使用系统管理员账号。")
-            return
-        answer = QMessageBox.question(self, "下线版本", f"确认下线 {release.get('version')}？")
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        self.run(
-            lambda: controller.cloud.withdraw_app_release(release["app_release_id"]),
-            lambda _: (self.inform("已下线。"), self.load_app_releases()),
-        )
-
-    def remind_app_release(self):
-        controller = self.require_cloud()
-        release = self._selected_release()
-        if not controller or self.role != "SYSTEM_ADMIN" or not release:
-            self.inform("请选择版本并使用系统管理员账号。")
-            return
-        self.run(
-            lambda: controller.cloud.remind_app_release(release["app_release_id"]),
-            lambda _: self.inform("已向待更新用户发送提醒。"),
-        )
-
-    def load_family_accounts(self):
-        controller = self.require_cloud()
-        if not controller:
-            return
-        self.run(lambda: controller.cloud.family_accounts(), self._family_loaded)
-
-    def _family_loaded(self, data):
-        self.pages.family_rows = data.get("items") or []
-        self.pages.family_total = data.get("total") or 0
-        self.pages.render_family_accounts()
-
-    def new_family_account(self):
-        controller = self.require_cloud()
-        if not controller or self.role != "ORGANIZATION_ADMIN":
-            self.inform("仅机构管理员可创建家属账号。")
-            return
-        residents = self.state.get("residents") or []
-        if not residents:
-            self.inform("尚未加载住户列表，请稍后重试。")
-            return
-        payload = family_account_dialog(self, residents)
-        if not payload:
-            return
-        self.run(
-            lambda: controller.cloud.create_family_account(payload),
-            lambda _: (self.inform("家属账号已创建并绑定住户。"), self.load_family_accounts()),
-        )
-
-    def revoke_family_binding(self):
-        controller = self.require_cloud()
-        relationship_id = self.pages.tables["family_accounts"].current_id()
-        if not controller or self.role not in ADMINS or not relationship_id:
-            self.inform("请选择一条已绑定记录并使用管理员账号。")
-            return
-        self.run(
-            lambda: controller.cloud.revoke_relationship(relationship_id),
-            lambda _: (self.inform("已解绑该住户。"), self.load_family_accounts()),
-        )
-
-    def send_device_command(self):
-        controller = self.require_cloud()
-        device_id = self.pages.cmd_device.currentData()
-        command_type = self.pages.cmd_type.currentData()
-        if not controller or not device_id:
-            self.inform("请选择设备并连接 Cloud。")
-            return
-        parameters = None
-        raw = self.pages.cmd_params.text().strip()
-        if raw:
-            try:
-                parameters = json.loads(raw)
-            except Exception:
-                self.inform("参数不是合法 JSON。")
-                return
-        self.run(
-            lambda: controller.cloud.create_device_command(device_id, command_type, parameters),
-            lambda _: (self.inform("命令已下发。"), self.load_device_commands()),
-            lambda exc: self.inform(f"下发失败：{exc}"),
-            locked=False,
-        )
-
-    def load_device_commands(self):
-        controller = self.require_cloud()
-        device_id = self.pages.cmd_device.currentData()
-        if not controller or not device_id:
-            self.inform("请选择设备并连接 Cloud。")
-            return
-        self.run(
-            lambda: controller.cloud.device_commands(device_id),
-            lambda data: self.pages.update_command_history(data.get("items") or []),
-            lambda exc: self.inform(f"加载失败：{exc}"),
-            locked=False,
-        )
-
-    def load_push_stats(self):
-        controller = self.require_cloud()
-        if not controller:
-            return
-        self.run(
-            lambda: controller.cloud.push_stats(),
-            self.pages.render_push_stats,
-            lambda exc: self.pages.push_stats_note.setText(f"推送统计加载失败：{exc}"),
-            locked=False,
-        )
-
-    def load_notification_prefs(self):
-        controller = self.require_cloud()
-        if not controller:
-            return
-        self.run(
-            lambda: controller.cloud.get_notification_preferences(),
-            self.pages.fill_notification_prefs,
-            locked=False,
-        )
-
-    def save_notification_prefs(self):
-        controller = self.require_cloud()
-        if not controller:
-            self.inform("请先连接 Cloud。")
-            return
-        payload = self.pages.collect_notification_prefs()
-        self.run(
-            lambda: controller.cloud.update_notification_preferences(payload),
-            lambda _: self.inform("推送偏好已保存。"),
-            lambda exc: self.inform(f"保存失败：{exc}"),
-            locked=False,
-        )
-
-    def load_install_coverage(self):
-        controller = self.require_cloud()
-        if not controller:
-            self.inform("请先连接 Cloud。")
-            return
-        self.run(
-            lambda: (controller.cloud.app_install_stats(), controller.cloud.app_install_trend(days=7)),
-            lambda pair: self.pages.update_install_coverage(pair[0], pair[1]),
-            lambda exc: self.inform(f"加载失败：{exc}"),
-            locked=False,
-        )
-
-    def load_device_trends(self):
-        controller = self.require_cloud()
-        device_id = self.pages.trend_device.currentData()
-        minutes = self.pages.trend_range.currentData() or 60
-        if not controller or not device_id:
-            self.inform("请选择设备，并先连接 Cloud。")
-            return
-        self.run(
-            lambda: (
-                controller.cloud.device_risk_history(device_id, minutes=minutes, bucket_seconds=60),
-                controller.cloud.device_status_history(device_id, minutes=minutes, bucket_seconds=60),
-            ),
-            lambda pair: self.pages.update_trend_charts(pair[0], pair[1]),
-            lambda exc: self.inform(f"加载失败：{exc}"),
-            locked=False,
-        )
-
     def diagnose(self):
         controller = self.require_cloud()
         if not controller:
@@ -1233,6 +987,8 @@ class Window(QFrame):
             self.run(lambda: mock.set_scenario(name), lambda _: self.inform("Demo 场景已生效。"), locked=False)
 
     def closeEvent(self, event):
+        if self.desktop:
+            self.desktop.stop_video()
         self.pages.stop_room_feeds()
         if self.jobs:
             self.inform("等待当前请求结束后退出…")
@@ -1246,5 +1002,8 @@ class Window(QFrame):
         if leave:
             leave()
         self.close_session(self.controller, self.mock, revoke=True)
+        if self.demo_service is not None:
+            self.demo_service.close()
+            self.demo_service = None
         super().closeEvent(event)
         self.shutdown_finished.emit()

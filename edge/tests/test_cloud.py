@@ -193,9 +193,9 @@ class CloudLoopbackTests(unittest.IsolatedAsyncioTestCase):
 
         def queue_event():
             message = envelope("EVENT_CREATED", device_id, {
-                "event_id": str(uuid4()), "device_id": device_id, "resident_id": str(uuid4()),
+                "event_id": str(uuid4()), "resident_id": str(uuid4()),
                 "camera_id": str(uuid4()), "risk": 0.94, "risk_level": "CRITICAL",
-                "model_version": "B41_HEAD", "created_at": 1793703212123,
+                "model_version": "1.0.0", "created_at": 1793703212123,
             })
             store.put(message)
             bridge.wake()
@@ -209,20 +209,23 @@ class CloudLoopbackTests(unittest.IsolatedAsyncioTestCase):
             await self._wait_for(cloud.ready.is_set)
             bridge.start()
             await self._wait_for(lambda: bridge.connected)
-            heartbeat = bridge.send("HEARTBEAT", {"device_status": "ONLINE"})
+            heartbeat = bridge.send("HEARTBEAT", {"agent_version": "1.2.0", "model_version": "1.0.0",
+                                                  "device_type": "EDGE", "platform": "WINDOWS"})
             await self._wait_for(lambda: cloud.counts["HEARTBEAT"] == 1)
             self.assertIn(heartbeat["message_id"], cloud.message_ids)
             ping = cloud.send_command(device_id, "PING")
             await self._wait_for(lambda: not commands.empty())
             self.assertEqual(commands.get_nowait(), ping)
             update = cloud.publish("MODEL_UPDATE", device_id, {
-                "deployment_id": str(uuid4()), "model_id": str(uuid4()), "device_ids": [device_id],
+                "deployment_id": str(uuid4()), "model_id": str(uuid4()),
+                "model_version": "1.0.0", "artifact_url": "https://example.test/m.zip",
+                "sha256": "0" * 64, "size_bytes": 1, "min_edge_version": "1.0.0",
+                "issued_at": 0, "expires_at": 9999999999999,
             })
             await self._wait_for(lambda: not commands.empty())
             self.assertEqual(commands.get_nowait(), update)
             result = envelope("COMMAND_RESULT", device_id, {
-                "command_id": ping["payload"]["command_id"], "device_id": device_id,
-                "command_type": "PING", "status": "SUCCEEDED",
+                "command_id": ping["payload"]["command_id"], "result": "SUCCEEDED",
             }, ping["trace_id"])
             store.put(result)
             bridge.wake()
@@ -232,7 +235,8 @@ class CloudLoopbackTests(unittest.IsolatedAsyncioTestCase):
             await broker.shutdown()
             broker = None
             await self._wait_for(lambda: not bridge.connected and not cloud.ready.is_set())
-            bridge.send("HEARTBEAT", {"device_status": "OFFLINE"})
+            bridge.send("HEARTBEAT", {"agent_version": "1.2.0", "model_version": "1.0.0",
+                                      "device_type": "EDGE", "platform": "WINDOWS"})
             event = queue_event()
             self.assertEqual(store.pending_messages(), [event])
             broker = await start_broker()

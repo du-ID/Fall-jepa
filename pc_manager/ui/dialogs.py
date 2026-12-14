@@ -4,13 +4,15 @@ from threading import Event
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLineEdit, QPlainTextEdit,
+    QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLineEdit, QPlainTextEdit,
     QScrollArea, QVBoxLayout, QWidget,
 )
 
 from pc_manager.client import ConnectionConfig
 
 from .media import VideoPanel
+from .login_surface import LoginSurface
+from .login_controls import FeedbackButton, RevealButton
 from .widgets import (
     OPERATORS, RESULT, STATUS, RiskCurve, button, combo, label, local_time, panel,
     pct, risk_badge,
@@ -101,281 +103,7 @@ def form_dialog(parent, title, fields, *, submit="提交", hint="", validate=Non
     return accepted
 
 
-def alarm_rule_dialog(parent, rule=None):
-    """Create/edit an alarm rule. Returns the payload dict, or None when cancelled."""
-    rule = rule or {}
-    dialog = QDialog(parent)
-    dialog.setWindowTitle("编辑告警规则" if rule else "新建告警规则")
-    dialog.setMinimumWidth(470)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(22, 20, 22, 20)
-    layout.addWidget(label("编辑告警规则" if rule else "新建告警规则", "section"))
-    hint = label("触发等级与最小风险决定是否产生告警；冷却抑制重复；持续与升级秒数可留空。", "muted")
-    hint.setWordWrap(True)
-    layout.addWidget(hint)
-    form = QFormLayout()
-
-    name = QLineEdit(str(rule.get("name") or ""))
-    level = QComboBox()
-    level.addItems(["CRITICAL", "WARNING"])
-    level.setCurrentText(rule.get("risk_level") or "CRITICAL")
-    min_risk = QLineEdit(str(rule.get("min_risk", 0.7)))
-    cooldown = QLineEdit(str(rule.get("cooldown_seconds", 300)))
-    sustained = QLineEdit("" if rule.get("sustained_seconds") is None else str(rule.get("sustained_seconds")))
-    hit_ratio = QLineEdit(str(rule.get("sustained_min_hit_ratio", 1.0)))
-    escalate = QLineEdit("" if rule.get("escalate_after_seconds") is None else str(rule.get("escalate_after_seconds")))
-    status = QComboBox()
-    status.addItems(["ACTIVE", "INACTIVE"])
-    status.setCurrentText(rule.get("status") or "ACTIVE")
-
-    entries = {
-        "name": FormField(form, "规则名称", name),
-        "risk_level": FormField(form, "触发等级", level, hint="WARNING 预警 / CRITICAL 高危"),
-        "min_risk": FormField(form, "最小风险 (0–1)", min_risk),
-        "cooldown_seconds": FormField(form, "冷却秒数", cooldown, hint="同设备同等级在该时间内不重复告警"),
-        "sustained_seconds": FormField(form, "持续秒数（可空）", sustained),
-        "sustained_min_hit_ratio": FormField(form, "达标占比 (0–1，1=严格)", hit_ratio, hint="窗口内达到最小风险的采样占比阈值"),
-        "escalate_after_seconds": FormField(form, "升级秒数（可空）", escalate),
-        "status": FormField(form, "状态", status),
-    }
-    layout.addLayout(form)
-
-    result = {}
-
-    def parse(field, text, *, allow_empty=False, integer=True, high=86400):
-        raw = text.strip()
-        if not raw:
-            return None if allow_empty else (field, "请填写数值")
-        try:
-            value = int(raw) if integer else float(raw)
-        except ValueError:
-            return field, "请填写数字"
-        if not 0 <= value <= high:
-            return field, f"取值需在 0–{high} 之间"
-        return value
-
-    def accept():
-        if not name.text().strip():
-            entries["name"].set_error("请填写规则名称")
-            name.setFocus()
-            return
-        risk = parse("min_risk", min_risk.text(), integer=False, high=1)
-        if isinstance(risk, tuple):
-            entries["min_risk"].set_error(risk[1])
-            return
-        cd = parse("cooldown_seconds", cooldown.text())
-        if isinstance(cd, tuple):
-            entries["cooldown_seconds"].set_error(cd[1])
-            return
-        sus = parse("sustained_seconds", sustained.text(), allow_empty=True, high=3600)
-        if isinstance(sus, tuple):
-            entries["sustained_seconds"].set_error(sus[1])
-            return
-        esc = parse("escalate_after_seconds", escalate.text(), allow_empty=True)
-        if isinstance(esc, tuple):
-            entries["escalate_after_seconds"].set_error(esc[1])
-            return
-        ratio = parse("sustained_min_hit_ratio", hit_ratio.text(), integer=False, high=1)
-        if isinstance(ratio, tuple):
-            entries["sustained_min_hit_ratio"].set_error(ratio[1])
-            return
-        result["payload"] = {
-            "name": name.text().strip(),
-            "risk_level": level.currentText(),
-            "min_risk": risk,
-            "cooldown_seconds": cd,
-            "sustained_seconds": sus,
-            "sustained_min_hit_ratio": ratio,
-            "escalate_after_seconds": esc,
-            "status": status.currentText(),
-        }
-        dialog.accept()
-
-    controls = QHBoxLayout()
-    controls.addStretch()
-    controls.addWidget(button("取消", dialog.reject))
-    primary = button("保存", accept, primary=True)
-    primary.setDefault(True)
-    controls.addWidget(primary)
-    layout.addLayout(controls)
-
-    accepted = dialog.exec() == QDialog.DialogCode.Accepted
-    dialog.deleteLater()
-    return result.get("payload") if accepted else None
-
-
-def app_release_dialog(parent):
-    """Register a new app release. Returns the payload dict, or None when cancelled."""
-    dialog = QDialog(parent)
-    dialog.setWindowTitle("注册 App 版本")
-    dialog.setMinimumWidth(520)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(22, 20, 22, 20)
-    layout.addWidget(label("注册 App 版本", "section"))
-    hint = label("登记后为草稿（DRAFT），需再执行「发布」客户端才会拿到更新；版本号形如 1.2.0，sha256 为 64 位十六进制。", "muted")
-    hint.setWordWrap(True)
-    layout.addWidget(hint)
-    form = QFormLayout()
-
-    platform = QComboBox()
-    platform.addItems(["ANDROID", "IOS", "HARMONYOS"])
-    channel = QComboBox()
-    channel.addItems(["STABLE", "BETA"])
-    version = QLineEdit("1.0.0")
-    build = QLineEdit("1")
-    artifact = QLineEdit("")
-    digest = QLineEdit("")
-    size = QLineEdit("")
-    min_supported = QLineEdit("")
-    min_os = QLineEdit("")
-    force = QComboBox()
-    force.addItems(["否", "是"])
-    notes = QLineEdit("")
-
-    entries = {
-        "platform": FormField(form, "平台", platform),
-        "channel": FormField(form, "渠道", channel),
-        "version": FormField(form, "版本号", version, hint="x.y.z，例如 1.0.1"),
-        "build_number": FormField(form, "构建号", build),
-        "artifact_url": FormField(form, "下载地址", artifact, hint="APK 的 HTTPS 下载地址"),
-        "sha256": FormField(form, "SHA256", digest, hint="64 位十六进制，用于校验下载"),
-        "size_bytes": FormField(form, "字节大小", size),
-        "min_supported_version": FormField(form, "最低支持版本（可空）", min_supported),
-        "min_os_version": FormField(form, "最低系统版本（可空）", min_os),
-        "force_update": FormField(form, "强制更新", force),
-        "release_notes": FormField(form, "更新说明（可空）", notes),
-    }
-    layout.addLayout(form)
-    result = {}
-
-    def accept():
-        payload = {}
-        if not artifact.text().strip():
-            entries["artifact_url"].set_error("请填写下载地址")
-            return
-        if len(digest.text().strip()) != 64 or any(c not in "0123456789abcdefABCDEF" for c in digest.text().strip()):
-            entries["sha256"].set_error("SHA256 需为 64 位十六进制")
-            return
-        try:
-            build_number = int(build.text().strip())
-            size_bytes = int(size.text().strip())
-        except ValueError:
-            entries["build_number"].set_error("构建号与字节大小需为整数")
-            return
-        if build_number < 1 or size_bytes < 1:
-            entries["build_number"].set_error("构建号与字节大小需为正整数")
-            return
-        parts = version.text().strip().split(".")
-        if len(parts) != 3 or not all(p.isdigit() for p in parts):
-            entries["version"].set_error("版本号需为 x.y.z")
-            return
-        payload.update(
-            platform=platform.currentText(),
-            channel=channel.currentText(),
-            version=version.text().strip(),
-            build_number=build_number,
-            artifact_url=artifact.text().strip(),
-            sha256=digest.text().strip().lower(),
-            size_bytes=size_bytes,
-            release_notes=notes.text().strip() or None,
-            force_update=force.currentText() == "是",
-            min_supported_version=min_supported.text().strip() or None,
-            min_os_version=min_os.text().strip() or None,
-        )
-        result["payload"] = payload
-        dialog.accept()
-
-    controls = QHBoxLayout()
-    controls.addStretch()
-    controls.addWidget(button("取消", dialog.reject))
-    primary = button("注册", accept, primary=True)
-    primary.setDefault(True)
-    controls.addWidget(primary)
-    layout.addLayout(controls)
-
-    accepted = dialog.exec() == QDialog.DialogCode.Accepted
-    dialog.deleteLater()
-    return result.get("payload") if accepted else None
-
-
-def family_account_dialog(parent, residents):
-    """Create a family account bound to a resident. Returns payload dict or None."""
-    dialog = QDialog(parent)
-    dialog.setWindowTitle("新建家属账号")
-    dialog.setMinimumWidth(500)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(22, 20, 22, 20)
-    layout.addWidget(label("新建家属账号并绑定住户", "section"))
-    hint = label("机构管理员直接创建家属账号；创建后该家属登录 App 即可查看绑定住户的数据。密码至少 8 位且含字母和数字。", "muted")
-    hint.setWordWrap(True)
-    layout.addWidget(hint)
-    form = QFormLayout()
-
-    resident = QComboBox()
-    for item in residents:
-        resident.addItem(
-            f'{item.get("name")} · {item.get("room_name") or item.get("room_id") or ""}',
-            item.get("resident_id"),
-        )
-    username = QLineEdit("")
-    password = QLineEdit("")
-    password.setEchoMode(QLineEdit.EchoMode.Password)
-    display = QLineEdit("")
-    email = QLineEdit("")
-    relation = QComboBox()
-    relation.addItems(["FAMILY", "RELATIVE", "GUARDIAN"])
-
-    entries = {
-        "resident": FormField(form, "绑定住户", resident),
-        "username": FormField(form, "登录账号", username),
-        "password": FormField(form, "初始密码", password),
-        "display": FormField(form, "显示名称（可空）", display),
-        "email": FormField(form, "邮箱（选填，用于接收告警）", email),
-        "relation": FormField(form, "关系", relation),
-    }
-    layout.addLayout(form)
-    result = {}
-
-    def accept():
-        rid = resident.currentData()
-        if not rid:
-            entries["resident"].set_error("请先选择住户（确保已加载监护对象）")
-            return
-        if not username.text().strip():
-            entries["username"].set_error("请填写登录账号")
-            return
-        pwd = password.text()
-        if len(pwd) < 8 or not any(c.isalpha() for c in pwd) or not any(c.isdigit() for c in pwd):
-            entries["password"].set_error("至少 8 位，且需同时包含字母和数字")
-            return
-        email_text = email.text().strip()
-        if email_text and "@" not in email_text:
-            entries["email"].set_error("邮箱格式不正确")
-            return
-        result["payload"] = {
-            "resident_id": rid,
-            "username": username.text().strip(),
-            "password": pwd,
-            "display_name": display.text().strip() or None,
-            "email": email_text or None,
-            "relation": relation.currentText(),
-        }
-        dialog.accept()
-
-    controls = QHBoxLayout()
-    controls.addStretch()
-    controls.addWidget(button("取消", dialog.reject))
-    primary = button("创建", accept, primary=True)
-    primary.setDefault(True)
-    controls.addWidget(primary)
-    layout.addLayout(controls)
-
-    accepted = dialog.exec() == QDialog.DialogCode.Accepted
-    dialog.deleteLater()
-    return result.get("payload") if accepted else None
-
-
-class ConnectionDialog(QDialog):
+class ConnectionDialog(LoginSurface):
     def __init__(self, window, config, load_error, *, prefer_cloud=False, prefer_mode=None,
                  relay=None, relay_error=None, required=True, notice=""):
         super().__init__(window)
@@ -386,29 +114,32 @@ class ConnectionDialog(QDialog):
         self.required = required
         self.canceled = Event()
         self.pending = False
-        self.setWindowTitle("Fall-JEPA Manager · 连接设置" if required else "切换连接")
-        self.setMinimumWidth(627)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(12)
-        layout.addWidget(label("Fall-JEPA Manager", "brand"))
-        layout.addWidget(label("连接设置" if required else "切换连接", "title"))
-
-        frame, controls = panel(margin=16, spacing=8)
-        environment_form = QFormLayout()
+        self.setWindowTitle("守衡 · EquiGuard" if required else "守衡 · EquiGuard · 切换连接")
+        layout = self.card_layout
+        self.heading.setText("连接值班台" if required else "切换连接")
+        self.heading.setText("已退出登录" if "退出" in notice else self.heading.text())
         self.environment = combo([("edge", "真实联通 · 本机 Edge 中继"), ("cloud", "真实联通 · Cloud"), ("local", "演示模式")])
+        self.environment.setParent(self.canvas)
+        self.environment.setObjectName("loginEnvironment")
+        self.environment.setAccessibleName("数据来源")
         self.environment.setCurrentIndex(self.environment.findData(prefer_mode or ("cloud" if prefer_cloud else "edge")))
-        FormField(environment_form, "数据来源", self.environment)
-        controls.addLayout(environment_form)
-        self.environment_hint = label("", "muted")
+        self.environment_hint = self.description
         self.environment_hint.setWordWrap(True)
-        controls.addWidget(self.environment_hint)
-        layout.addWidget(frame)
+
+        self.account_summary, summary = panel("loginAccount", margin=13, spacing=3)
+        self.account_name = label(getattr(window, "last_account_name", "") or "本机 Edge 中继")
+        self.account_name.setObjectName("loginAccountName")
+        self.account_details = label("")
+        self.account_details.setObjectName("loginAccountHint")
+        self.account_details.setWordWrap(True)
+        summary.addWidget(self.account_name)
+        summary.addWidget(self.account_details)
+        layout.addWidget(self.account_summary)
 
         self.addresses = QWidget()
         addresses_form = QFormLayout(self.addresses)
         addresses_form.setContentsMargins(0, 0, 0, 0)
-        addresses_form.setVerticalSpacing(10)
+        addresses_form.setVerticalSpacing(6)
         self.base = QLineEdit(config.base_url if config else "")
         self.base.setPlaceholderText("https://test.example.org")
         self.ws = QLineEdit(config.ws_url if config else "")
@@ -422,40 +153,40 @@ class ConnectionDialog(QDialog):
         self.credentials = QWidget()
         form = QFormLayout(self.credentials)
         form.setContentsMargins(0, 0, 0, 0)
-        form.setVerticalSpacing(10)
+        form.setVerticalSpacing(6)
         self.username = QLineEdit()
         self.username.setPlaceholderText("请输入账号")
         self.password = QLineEdit()
         self.password.setPlaceholderText("请输入密码")
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.reveal = button("显示", self.toggle_password)
-        self.reveal.setCheckable(True)
-        self.reveal.setAutoDefault(False)
+        self.reveal = RevealButton(self.password)
+        self.reveal.clicked.connect(self.toggle_password)
         self.reveal.setAccessibleName("显示密码")
         self.username_field = FormField(form, "账号", self.username)
         self.password_field = FormField(form, "密码", self.password, trailing=self.reveal)
         self.fields = self.base_field, self.ws_field, self.username_field, self.password_field
         layout.addWidget(self.credentials)
         self.support = label("", "muted")
+        self.support.setObjectName("loginNote")
         self.support.setWordWrap(True)
-        layout.addWidget(self.support)
         self.message = label("", "muted")
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        self.cancel = button("退出应用" if required else "取消", self.reject)
-        self.cancel.setAutoDefault(False)
-        buttons.addWidget(self.cancel)
-        self.login = button("登录", self.submit, primary=True)
+        self.cancel.setText("退出应用" if required else "取消")
+        self.login = FeedbackButton("登录")
+        self.login.setProperty("primary", True)
+        self.login.clicked.connect(self.submit)
+        self.login.setObjectName("loginPrimary")
         self.login.setDefault(True)
-        buttons.addWidget(self.login)
-        layout.addLayout(buttons)
+        layout.addWidget(self.login)
+        layout.addWidget(self.support)
+        self.support.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.environment.currentIndexChanged.connect(self.switch_environment)
         self.switch_environment()
-        if notice:
+        if notice and "退出" not in notice:
             self.set_message(notice, "muted")
         self.finished.connect(self.finish)
+        self.arrange()
 
     @property
     def cloud_mode(self):
@@ -468,17 +199,23 @@ class ConnectionDialog(QDialog):
     def switch_environment(self):
         self.addresses.setVisible(self.cloud_mode)
         self.credentials.setVisible(not self.relay_mode)
+        self.account_summary.setVisible(self.relay_mode)
+        self.card_width = 420 if self.cloud_mode else 360
+        self.card_icon.setVisible(not self.cloud_mode)
         if self.relay_mode:
-            self.environment_hint.setText("接收 Edge 实际上报的设备状态、画面、告警和录像。")
-            self.support.setText(f"本机 Edge 中继  {self.relay.base_url}" if self.relay else "本机 Edge 中继尚未启动。")
+            self.environment_hint.setText("连接后继续查看监控与告警。")
+            self.account_name.setText(getattr(self.window, "last_account_name", "") or "本机 Edge 中继")
+            self.account_details.setText(self.relay.base_url if self.relay else "服务尚未启动")
+            self.support.setText("本机联通 · 接收 Edge 实际上报" if self.relay else "请启动本机 Edge 中继，或切换数据来源。")
             self.set_message(str(self.relay_error or ""), "error")
         elif self.cloud_mode:
-            self.environment_hint.setText("连接所填 Cloud 服务，工作台显示该账号获准访问的机构数据。")
-            self.support.setText("机构账号由管理员开通。忘记账号或密码时，请联系机构管理员。")
+            self.environment_hint.setText("使用机构账号登录 Cloud 服务。")
+            self.support.setText("忘记账号或密码，请联系机构管理员。")
             self.set_message(self.load_error or "", "error")
         else:
-            self.environment_hint.setText("启动本机演示服务，使用演示画面、告警和机构数据。")
-            self.support.setText("请使用交接说明中的临时机构测试账号。")
+            alias = getattr(self.window, "last_account_name", "")
+            self.environment_hint.setText(f"{alias}，登录后继续体验值班流程。" if alias else "登录后体验监控、告警与处置流程。")
+            self.support.setText("本地演示 · 使用交接说明中的测试账号")
             self.set_message("", "muted")
         self.username.clear()
         self.password.clear()
@@ -491,11 +228,10 @@ class ConnectionDialog(QDialog):
             (self.login if self.relay else self.environment).setFocus()
         else:
             (self.base if self.cloud_mode and not self.base.text() else self.username).setFocus()
+        self.arrange()
 
     def toggle_password(self, shown):
-        self.password.setEchoMode(QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password)
-        self.reveal.setText("隐藏" if shown else "显示")
-        self.reveal.setAccessibleName("隐藏密码" if shown else "显示密码")
+        self.reveal.reveal(shown, user=self.sender() is self.reveal)
 
     def set_message(self, text, kind):
         self.message.setProperty("kind", kind)
@@ -503,9 +239,12 @@ class ConnectionDialog(QDialog):
         self.message.style().polish(self.message)
         self.message.setText(text)
         self.message.setVisible(bool(text))
+        if hasattr(self, "environment"):
+            self.arrange()
 
     def set_pending(self, pending):
         self.pending = pending
+        self.login.set_busy(pending)
         for widget in (
             self.base, self.ws, self.username, self.password, self.reveal,
             self.login, self.environment,
@@ -513,9 +252,9 @@ class ConnectionDialog(QDialog):
             widget.setEnabled(not pending)
         if self.relay_mode:
             self.login.setEnabled(bool(self.relay) and not pending)
-            self.login.setText("正在连接…" if pending else "连接 Edge 中继")
+            self.login.setText("正在连接…" if pending else "连接值班台    →")
         else:
-            self.login.setText("正在登录…" if pending else "登录")
+            self.login.setText("正在登录…" if pending else "登录值班台    →")
         self.cancel.setText("退出应用" if self.required else "取消连接" if pending else "取消")
 
     def check_base(self):
@@ -584,6 +323,7 @@ class ConnectionDialog(QDialog):
             self.toggle_password(False)
             self.password.setFocus()
             self.password_field.set_error("账号或密码有误。请核对账号后重新输入密码。")
+            self.arrange()
 
     def finish(self, result):
         if result != QDialog.DialogCode.Accepted:
@@ -602,10 +342,13 @@ def copyable(text, kind=""):
 
 class EventDialog(QDialog):
     def __init__(self, parent, event, alarm, back_label="返回列表"):
+        from .equi_data import record_profile
+
         super().__init__(parent)
         self.window = parent
         self.controller = parent.controller
         self.event_id = event["event_id"]
+        self.alarm = record_profile(parent, alarm) if alarm else None
         self.closed = False
         self.relay_mode = getattr(parent, "relay_mode", False)
         self.has_video = (event.get("video_available") is True if self.relay_mode
@@ -688,6 +431,8 @@ class EventDialog(QDialog):
         self.finished.connect(self.finish)
 
     def add_timeline(self, layout, entries):
+        from .equi_data import owner_name
+
         if not entries:
             layout.addWidget(label("暂无处置记录", "muted"))
             return
@@ -700,7 +445,11 @@ class EventDialog(QDialog):
             time.setAlignment(Qt.AlignmentFlag.AlignTop)
             steps.addWidget(time, row, 0)
             state = STATUS.get(step.get("status"), step.get("status") or "未知状态")
-            name = self.window.user_name(step["handler_user_id"]) if step.get("handler_user_id") else ""
+            actor = dict(step)
+            if self.alarm and self.alarm.get("handler_user_id") == step.get("handler_user_id"):
+                if "handler_display_name" in self.alarm:
+                    actor["handler_display_name"] = self.alarm["handler_display_name"]
+            name = owner_name(self.window, actor) if step.get("handler_user_id") else ""
             summary = f"{state}  ·  {name}" if name else state
             if step.get("notes"):
                 summary += f"\n{step['notes']}"

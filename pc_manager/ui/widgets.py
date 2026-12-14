@@ -99,9 +99,9 @@ def lead_time(events):
 
 
 def risk_badge(level):
-    name, color = RISK.get(level, RISK["UNKNOWN"])
+    name, _ = RISK.get(level, RISK["UNKNOWN"])
     widget = label(f"●  {name}", "status")
-    widget.setStyleSheet(f"color: {color};")
+    widget.setProperty("riskLevel", level if level in RISK else "UNKNOWN")
     return widget
 
 
